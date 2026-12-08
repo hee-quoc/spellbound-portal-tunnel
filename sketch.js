@@ -168,7 +168,7 @@ const UI_HIDE = {
 };
 PRESETS_ALL.forEach(pr => { pr.p.uiHide = UI_HIDE[pr.name] || []; });
 // Presets hidden from the chip bar for now (definitions kept). Remove a name to bring it back.
-const HIDDEN_PRESETS = ['Wave ribbon', 'Helix brush', 'Frame taper', 'Hook spiral', 'Ink portal', 'Eye hook', 'Dry vortex', 'Sumi gate', 'Thorn chevron', 'Thorn vortex'];   // thorn styles wait for the real brush
+const HIDDEN_PRESETS = ['Wave ribbon', 'Helix brush', 'Frame taper', 'Hook spiral', 'Ink portal', 'Eye hook', 'Dry vortex', 'Sumi gate', 'Thorn chevron', 'Thorn vortex', 'Barb rings', 'Barb spiral', 'Step frames'];   // thorn styles wait for the real brush
 const PRESETS = PRESETS_ALL.filter(p => !HIDDEN_LAYOUTS.includes(p.p.layout) && !HIDDEN_PRESETS.includes(p.name));
 
 let PARAMS = Object.assign({}, BASE, (PRESETS[0] || { p: {} }).p);
