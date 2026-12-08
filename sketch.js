@@ -63,8 +63,8 @@ const BASE = {
   bannerMode: 'off', bannerText: 'Go\nstep\nbeyond\nthe\nordinary', bannerSize: .16, bannerPanel: .5, bannerShift: .22,
   bannerDelay: .6, bannerPos: 'center', bannerPlate: true, bannerLogo: true, bannerLogoSize: .3, bannerLogoTint: true,
   // ripple text (ripple.js): spiky type over the portal, or on its own
-  textMode: 'off', textBody: 'Unlock\nyour\nmagic', textSize: .44, textField: 'concentric', textAngle: 35, textSpike: .07,
-  textDensity: .7, textCut: .5, textSeed: 3, textStyle: 'glass', textWave: .042, textDistort: .005, textSmooth: .35, textRough: 0, textRot: 0, textSkew: 0, textCX: .51, textCY: .48, textAnim: false, textSpeed: 1,
+  textMode: 'off', textBody: 'Unlock\nyour\nmagic', textSize: 1, textField: 'concentric', textAngle: 35, textSpike: .07,
+  textDensity: .7, textCut: .5, textSeed: 3, textStyle: 'glass', textWave: .042, textDistort: .005, textSmooth: .35, textRough: 0, textRot: 0, textSkew: 0, textCX: .51, textCY: .48, textSpread: .8, textAnim: false, textSpeed: 1,
   // colour
   palette: 'SB Void', skipBg: true, seed: 7,
 };
@@ -163,12 +163,12 @@ const PRESETS_ALL = [
 PRESETS_ALL.forEach(pr => { if (pr.p.skeleton !== 'rect') pr.p.coverage = .6; });
 // Controls that make no sense for a style are hidden while it is loaded
 const UI_HIDE = {
-  'Chevron rise': ['geoRatio'], 'Chevron halftone': ['geoRatio'], 'Step chevron': ['geoRatio'], 'Thorn chevron': ['geoRatio'],
+  'Chevron rise': ['geoRatio', 'twist'], 'Chevron halftone': ['geoRatio', 'twist'], 'Step chevron': ['geoRatio', 'twist'], 'Thorn chevron': ['geoRatio', 'twist'],
   'Barb arch': ['twist', 'spin'], 'Facet arch': ['twist', 'spin'],
 };
 PRESETS_ALL.forEach(pr => { pr.p.uiHide = UI_HIDE[pr.name] || []; });
 // Presets hidden from the chip bar for now (definitions kept). Remove a name to bring it back.
-const HIDDEN_PRESETS = ['Wave ribbon', 'Helix brush', 'Frame taper', 'Hook spiral', 'Ink portal', 'Eye hook', 'Dry vortex', 'Sumi gate'];
+const HIDDEN_PRESETS = ['Wave ribbon', 'Helix brush', 'Frame taper', 'Hook spiral', 'Ink portal', 'Eye hook', 'Dry vortex', 'Sumi gate', 'Thorn chevron', 'Thorn vortex'];   // thorn styles wait for the real brush
 const PRESETS = PRESETS_ALL.filter(p => !HIDDEN_LAYOUTS.includes(p.p.layout) && !HIDDEN_PRESETS.includes(p.name));
 
 let PARAMS = Object.assign({}, BASE, (PRESETS[0] || { p: {} }).p);
@@ -213,6 +213,8 @@ function renderThumbs() {
   return out;
 }
 
+let lastGeoEdit = 0, geoTimer = 0;
+const GEO_SETTLE = 140;   // ms of stillness before a dragged slider rebuilds the layers
 function rebuild() {
   if (needMotif) {
     palette = getColorScheme(PARAMS.palette);
@@ -223,7 +225,10 @@ function rebuild() {
     motif = new Motif(PARAMS);
     needMotif = false; needGeo = true;
   }
-  if (needGeo) { motif.buildGeo(PARAMS); needGeo = false; }
+  // while a slider is being dragged the old geometry stays up; the rebuild happens once the hand pauses
+  if (needGeo && performance.now() - lastGeoEdit < GEO_SETTLE && motif.elements.length && motif.elements[0].geo) {
+    clearTimeout(geoTimer); geoTimer = setTimeout(() => { if (!playing) redraw(); }, GEO_SETTLE + 20);
+  } else if (needGeo) { motif.buildGeo(PARAMS); needGeo = false; }
   const c = color(PARAMS.bgHex);
   PARAMS.fogRGB = [red(c) / 255, green(c) / 255, blue(c) / 255];
 }
@@ -284,12 +289,12 @@ function setParam(k, v) {
   if (k === 'widthProfile' && WIDTH_PROFILES[v]) Object.assign(PARAMS, WIDTH_PROFILES[v].p);
   if (['taperIn', 'taperOut', 'swell'].includes(k)) PARAMS.widthProfile = 'custom';
   if (k === 'tipSource' && v !== 'upload') { PARAMS.brush = 'custom'; BR.setBuiltinTip(v); }
-  if (GEO_KEYS.includes(k)) needGeo = true;
+  if (GEO_KEYS.includes(k)) { needGeo = true; lastGeoEdit = performance.now(); }
   if (MOTIF_KEYS.includes(k)) needMotif = true;
 }
 // "Lock skeleton + brush" keeps these when switching presets or summoning
 const SHAPE_KEYS = SKELETON_KEYS.concat(BRUSH_KEYS);
-const BANNER_KEYS = ['textMode', 'textBody', 'textSize', 'textField', 'textAngle', 'textSpike', 'textDensity', 'textCut', 'textSeed', 'textStyle', 'textWave', 'textDistort', 'textSmooth', 'textSkew', 'textRot', 'textRough', 'textCX', 'textCY', 'textAnim', 'textSpeed', 'bannerMode', 'bannerText', 'bannerSize', 'bannerPanel', 'bannerShift', 'bannerDelay', 'bannerPos', 'bannerPlate', 'bannerLogo', 'bannerLogoSize', 'bannerLogoTint'];
+const BANNER_KEYS = ['textMode', 'textBody', 'textSize', 'textField', 'textAngle', 'textSpike', 'textDensity', 'textCut', 'textSeed', 'textStyle', 'textWave', 'textDistort', 'textSmooth', 'textSkew', 'textRot', 'textRough', 'textCX', 'textCY', 'textSpread', 'textAnim', 'textSpeed', 'bannerMode', 'bannerText', 'bannerSize', 'bannerPanel', 'bannerShift', 'bannerDelay', 'bannerPos', 'bannerPlate', 'bannerLogo', 'bannerLogoSize', 'bannerLogoTint'];
 function applyPreset(p, keepShape) {
   const keep = {};
   if (keepShape) SHAPE_KEYS.forEach(k => keep[k] = PARAMS[k]);

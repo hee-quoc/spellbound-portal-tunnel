@@ -206,8 +206,12 @@ const BR = (() => {
       const c0 = C[k], c1 = C[(k + 1) % 4], dx = c1[0] - c0[0], dy = c1[1] - c0[1], len = Math.hypot(dx, dy) || 1;
       const tx = dx / len, ty = dy / len, nx = ty, ny = -tx, mode = thickAt[k], s = seed * 11 + k, sg = sideSign(k);
       const cut = P.rectGap, extA = outerOf((k + 3) % 4), extB = outerOf((k + 1) % 4);
-      const sa = (mode === 'start' || mode === 'both' || mode === 'none') ? -extA / len : (mode === 'end' ? cut : 0);
-      const sb = (mode === 'end' || mode === 'both' || mode === 'none') ? 1 + extB / len : (mode === 'start' ? 1 - cut : 1);
+      // with halftone on, the frame's OUTSIDE is kept straight at full weight and every corner is closed, so the
+      // screen starts from one clean rectangle (the inside keeps the brush's taper and hook)
+      const ht = P.halftone > 0;
+      const sa = (ht || mode === 'start' || mode === 'both' || mode === 'none') ? -extA / len : (mode === 'end' ? cut : 0);
+      const sb = (ht || mode === 'end' || mode === 'both' || mode === 'none') ? 1 + extB / len : (mode === 'start' ? 1 - cut : 1);
+      const outK = outerOf(k);
       const rows = [], M = 140, ang = Math.atan2(ty, tx);
       for (let i = 0; i <= M; i++) {
         const t = i / M, sp = mix(sa, sb, t);
@@ -223,9 +227,10 @@ const BR = (() => {
           const hk = P.rectHook * W * .5 * Math.pow(Math.max(0, (d - .8) / .2), 2.5);
           if (sg > 0) lo -= hk; else hi += hk;
         }
-        const wob = P.wobble ? (noise1(sp * 6 + s, s + 3) * .7 + noise1(sp * 17 + s, s + 5) * .3) * P.wobble : 0;
+        if (ht) { if (sg > 0) hi = Math.max(hi, outK); else lo = Math.min(lo, -outK); }
+        const wob = P.wobble && !ht ? (noise1(sp * 6 + s, s + 3) * .7 + noise1(sp * 17 + s, s + 5) * .3) * P.wobble : 0;
         const bx = c0[0] + dx * sp + nx * wob, by = c0[1] + dy * sp + ny * wob, shi = w / 2 + off, slo = -w / 2 + off;
-        rows.push({ zf: .5, t, ix: bx + nx * lo, iy: by + ny * lo, ox: bx + nx * hi, oy: by + ny * hi, nx, ny, ang,
+        rows.push({ zf: .5, t, sp, sg, oline: ht ? outK : undefined, ix: bx + nx * lo, iy: by + ny * lo, ox: bx + nx * hi, oy: by + ny * hi, nx, ny, ang,
           six: bx + nx * slo, siy: by + ny * slo, sox: bx + nx * shi, soy: by + ny * shi });
       }
       out.push(rows);
@@ -289,7 +294,12 @@ const BR = (() => {
     for (const rows of ribbons) for (let i = 1; i < rows.length; i++) edgeLen += Math.hypot(rows[i].ox - rows[i - 1].ox, rows[i].oy - rows[i - 1].oy);
     // the band must hold at least ~3 cells, or a thin brush with a low Halftone value shows no dots at all:
     // there the screen gets finer than the chosen dot size instead of disappearing
-    const cell = Math.max(.0025, Math.min(P.halftoneDot, B / 3), Math.sqrt(edgeLen * B * 1.2 / HALFTONE_MAX_CELLS));
+    let cell = Math.max(.0025, Math.min(P.halftoneDot, B / 3), Math.sqrt(edgeLen * B * 1.2 / HALFTONE_MAX_CELLS));
+    // a cell reaches ~0.7 of its size back into the stroke: keep it narrower than the solid brush that is left,
+    // or big dots poke out through the stroke's INNER edge as a row of teeth
+    { const ws = []; for (const rows of ribbons) for (const R of rows) if (R.ws !== undefined && R.t > .08 && R.t < .92) ws.push(R.ws);
+      const floor = Math.sqrt(edgeLen * B * 1.2 / (HALFTONE_MAX_CELLS * 1.6));   // never more than ~1.6× the cell budget
+      if (ws.length) { ws.sort((a, b) => a - b); cell = Math.max(.0025, floor, Math.min(cell, ws[ws.length >> 1] * 1.4)); } }
     if (B < cell) return chunks;
     let V, N, U, F;
     const flush = () => {
@@ -298,12 +308,127 @@ const BR = (() => {
     };
     flush();
     const add = (x, y, z, nx, ny, nz, u, v) => { V.push(new p5.Vector(x, y, z)); N.push(new p5.Vector(nx, ny, nz)); U.push(u, v); return V.length - 1; };
+    // one cell of the screen; tw(u, v) maps cell space (−.5….5) to the world
+    const emit = (tw, cov, ez, et) => {
+      if (V.length > 60000) flush();
+      if (cov > .995) {                                                        // full ink: a plain square
+        const q = [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]].map(([u, v]) => { const w = tw( u, v); return add(w[0], w[1], ez, 0, 0, 1, et, 1); });
+        F.push([q[0], q[1], q[2]], [q[0], q[2], q[3]]);
+        return;
+      }
+      // Euclidean spot that morphs without a jump: below 50% an ink spot at the centre grows from a circle into a
+      // diamond (|x|^p + |y|^p = a^p, p 2 → 1); at exactly 50% the diamonds touch corner to corner (checkerboard);
+      // above 50% the paper is the same diamond-to-circle spot sitting on the cell corners, shrinking away.
+      const dark = cov >= .5, share = dark ? 1 - cov : cov, pw = 2 - 2 * share;   // pw: 2 = circle … 1 = diamond
+      const a = Math.min(.5, Math.sqrt(share / spotK(pw))); if (!dark && a < .03) return;
+      const base = V.length, cw = tw(0, 0), SEG = a < .2 ? 2 : 4;
+      add(cw[0], cw[1], ez, 0, 0, 1, et, 1);
+      const sp = (t, cx, cy) => { const c = Math.cos(t), s = Math.sin(t); return tw( cx + a * Math.sign(c) * Math.pow(Math.abs(c), 2 / pw), cy + a * Math.sign(s) * Math.pow(Math.abs(s), 2 / pw)); };
+      if (!dark) {
+        for (let k = 0; k < SEG * 4; k++) { const w = sp(k / (SEG * 4) * Math.PI * 2, 0, 0); add(w[0], w[1], ez, 0, 0, 1, et, 1); }
+      } else {
+        // ink = the cell minus a quarter paper spot in each corner (walked round so the outline stays star-shaped)
+        for (const [cx, cy, t0] of [[.5, -.5, Math.PI], [.5, .5, 1.5 * Math.PI], [-.5, .5, 2 * Math.PI], [-.5, -.5, .5 * Math.PI]]) {
+          for (let k = 0; k <= SEG; k++) { const w = sp(t0 - k / SEG * Math.PI / 2, cx, cy); add(w[0], w[1], ez, 0, 0, 1, et, 1); }
+        }
+      }
+      const nr = V.length - base - 1;
+      for (let k = 0; k < nr; k++) F.push([base, base + 1 + k, base + 1 + (k + 1) % nr]);
+    };
     // edge samples of every stroke (smooth outer edge: no chisel step / hook)
     const strokes = [];
-    for (const rows of ribbons) {
-      const L = rows.map(R => ({ x: R.sox ?? R.ox, y: R.soy ?? R.oy, nx: R.nx, ny: R.ny, z: R.zf, t: R.t }));
+    const edgeOf = R => ({ x: R.sox ?? R.ox, y: R.soy ?? R.oy, nx: R.hnx ?? R.nx, ny: R.hny ?? R.ny, z: R.zf, t: R.t, ws: R.ws ?? 1e9 });
+    if (P.skeleton === 'rect') {
+      // the frame's four sides, each as its outer edge between its own corners (overshoot left out)
+      for (const rows of ribbons) {
+        const L = []; for (const R of rows) if (R.sp === undefined || (R.sp >= 0 && R.sp <= 1)) L.push(edgeOf(R));
+        if (L.length > 1) strokes.push({ L, closed: false, side: true });
+      }
+    } else for (const rows of ribbons) {
+      const L = rows.map(edgeOf);
       const closed = L.length > 2 && Math.hypot(L[0].x - L[L.length - 1].x, L[0].y - L[L.length - 1].y) < 1e-3;
       strokes.push({ L, closed });
+    }
+    // RECT FRAMES: each side gets its own screen in rows parallel to the side, and stops on the corner's bisector
+    // (45°), so the four bands meet in clean mitred corners — like a picture frame — with nothing piling up or
+    // leaking inside the frame
+    if (P.skeleton === 'rect') {
+      const h = cell, rowsN = Math.ceil(B / h) + 1;   // square lattice lined up with the stroke: a full row is flush with the edge
+      // each side: direction, outward normal, and its outer edge at both ends (the sides' edges sit at different
+      // distances from the skeleton — bias, taper — so the corner split is worked out from the real edges)
+      const SD = strokes.map(st => {
+        const L = st.L, n = L.length, a0 = L[0], a1 = L[n - 1];
+        let tx = a1.x - a0.x, ty = a1.y - a0.y; const len = Math.hypot(tx, ty) || 1; tx /= len; ty /= len;
+        let nx = 0, ny = 0; for (const e of L) { nx += e.nx; ny += e.ny; } const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+        return { L, n, tx, ty, nx, ny, a0, a1 };
+      });
+      const outside = (E, P0, x, y) => (x - P0.x) * E.nx + (y - P0.y) * E.ny;   // signed distance out from a side's edge
+      SD.forEach((E, si) => {
+        const prev = SD[(si + SD.length - 1) % SD.length], next = SD[(si + 1) % SD.length], L = E.L, n = E.n;
+        const Sx = [0]; for (let i = 1; i < n; i++) Sx.push(Sx[i - 1] + Math.hypot(L[i].x - L[i - 1].x, L[i].y - L[i - 1].y));
+        const tot = Sx[n - 1];
+        for (let m = -1; m < rowsN; m++) {
+          const d = (m + .5) * h, ext = d > 0 ? B * 1.5 : 0;
+          let k = 1;
+          for (let sAl = -ext; sAl <= tot + ext; sAl += h) {
+            const sc = Math.min(tot, Math.max(0, sAl));
+            while (k < n - 1 && Sx[k] < sc) k++;
+            const f = Math.min(1, Math.max(0, (sc - Sx[k - 1]) / ((Sx[k] - Sx[k - 1]) || 1))), A0 = L[k - 1], A1 = L[k];
+            const ws = A0.ws + (A1.ws - A0.ws) * f;
+            if (d >= B || (d < 0 && (sAl < 0 || sAl > tot)) || (sAl >= 0 && sAl <= tot && d - cell * .72 < -ws)) continue;
+            const ex = A0.x + (A1.x - A0.x) * f + E.tx * (sAl - sc), ey = A0.y + (A1.y - A0.y) * f + E.ty * (sAl - sc);
+            const px = ex + E.nx * d, py = ey + E.ny * d;
+            // past a corner the cell belongs to whichever side's edge is nearer (the true bisector of the two edges)
+            const dn = outside(next, next.a0, px, py), dp = outside(prev, prev.a1, px, py);
+            if ((dn > 0 && dn < d) || (dp > 0 && dp < d)) continue;
+            if ((sAl > tot && dn <= 0) || (sAl < 0 && dp <= 0)) continue;   // past an end, only the corner quadrant is ours
+            const dEff = Math.max(d, sAl > tot ? dn : sAl < 0 ? dp : d);       // in the corner: the farther of the two edges (mitre)
+            if (dEff >= B) continue;
+            const a1x = E.tx * h, a1y = E.ty * h, a2x = E.nx * h, a2y = E.ny * h;   // cell sides along / across the stroke
+            const cov = 1 - Math.pow(Math.min(1, Math.max(0, dEff / B)), HALFTONE_FALL);
+            emit((u, v) => [px + u * a1x + v * a2x, py + u * a1y + v * a2y], cov, A0.z, A0.t);
+          }
+        }
+      });
+      flush();
+      return chunks;
+    }
+    // ROUND SKELETONS (rings, chained vortex, spirals): the screen is laid out along the stroke itself — rows of
+    // cells parallel to the edge, a 45° lattice in the stroke's own (along, out) frame — so the dots follow the ring
+    // evenly all the way round instead of a flat grid sliding across the curve. Also far cheaper: no searching.
+    const smooth = P.skeleton === 'spiral' || (P.skeleton === 'ring' && P.shape !== 'polygon');
+    if (smooth) {
+      const h = cell, rowsN = Math.ceil(B / h) + 1;   // square lattice lined up with the stroke: a full row is flush with the edge
+      for (const st of strokes) {
+        const L = st.L, n = L.length; if (n < 2) continue;
+        // a segment much longer than its neighbours is a jump in the outline (a rect frame's thick end meeting the
+        // next side's thin tip): no cells on it, or they land inside the frame as stray lumps
+        const segs = []; for (let i = 1; i < n; i++) segs.push(Math.hypot(L[i].x - L[i - 1].x, L[i].y - L[i - 1].y));
+        const sorted = segs.slice().sort((a, b) => a - b), jump = Math.max(cell * .5, sorted[sorted.length >> 1] * 4);
+        for (let m = -1; m < rowsN; m++) {
+          const d = (m + .5) * h;
+          // cells are spaced along THIS row (the edge pushed out by d), so a convex corner, where the row is longer
+          // than the edge, gets more cells instead of fanning out into rays
+          const Sx = [0]; for (let i = 1; i < n; i++) Sx.push(Sx[i - 1] + Math.hypot(L[i].x + L[i].nx * d - L[i - 1].x - L[i - 1].nx * d, L[i].y + L[i].ny * d - L[i - 1].y - L[i - 1].ny * d));
+          const tot = Sx[n - 1]; if (tot < cell) continue;
+          let k = 1;
+          for (let sAl = h / 2; sAl <= tot; sAl += h) {
+            while (k < n - 1 && Sx[k] < sAl) k++;
+            if (segs[k - 1] > jump) continue;
+            const f = Math.min(1, Math.max(0, (sAl - Sx[k - 1]) / ((Sx[k] - Sx[k - 1]) || 1))), A0 = L[k - 1], A1 = L[k];
+            let nx = A0.nx + (A1.nx - A0.nx) * f, ny = A0.ny + (A1.ny - A0.ny) * f; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+            const t = A0.t + (A1.t - A0.t) * f, ws = A0.ws + (A1.ws - A0.ws) * f;
+            const Bt = st.closed ? B : B * Math.max(.04, sstep(0, .12, t) * sstep(0, .12, 1 - t));
+            if (d >= Bt || d - cell * .72 < -ws) continue;
+            const ex = A0.x + (A1.x - A0.x) * f, ey = A0.y + (A1.y - A0.y) * f, px = ex + nx * d, py = ey + ny * d;
+            const a1x = -ny * h, a1y = nx * h, a2x = nx * h, a2y = ny * h;   // cell sides along / across the stroke
+            const cov = 1 - Math.pow(Math.min(1, Math.max(0, d / Bt)), HALFTONE_FALL);
+            emit((u, v) => [px + u * a1x + v * a2x, py + u * a1y + v * a2y], cov, A0.z, t);
+          }
+        }
+      }
+      flush();
+      return chunks;
     }
     const bs = B + cell, grid = new Map(), key = (i, j) => i * 73856093 ^ j * 19349663;
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -364,32 +489,10 @@ const BR = (() => {
       // open strokes: the band narrows to nothing toward each end instead of being cut off square
       const Bt = st.closed ? B : B * Math.max(.04, sstep(0, .12, L[i0].t) * sstep(0, .12, 1 - L[i0].t));
       if (d < -cell * .75 || d >= Bt) continue;                                 // inside the solid stroke / past the band
-      if (V.length > 60000) flush();
+      if (d - cell * .72 < -L[i0].ws) continue;                                // would poke out through the inner edge (thin tips)
       const cov = 1 - Math.pow(Math.min(1, Math.max(0, d / Bt)), HALFTONE_FALL);   // ink share of this cell: 1 at the edge → 0 outside
       const e = L[i0];
-      if (cov > .995) {                                                        // full ink: a plain square
-        const q = [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]].map(([u, v]) => { const w = toW(px, py, u, v); return add(w[0], w[1], e.z, 0, 0, 1, e.t, 1); });
-        F.push([q[0], q[1], q[2]], [q[0], q[2], q[3]]);
-        continue;
-      }
-      // Euclidean spot that morphs without a jump: below 50% an ink spot at the centre grows from a circle into a
-      // diamond (|x|^p + |y|^p = a^p, p 2 → 1); at exactly 50% the diamonds touch corner to corner (checkerboard);
-      // above 50% the paper is the same diamond-to-circle spot sitting on the cell corners, shrinking away.
-      const dark = cov >= .5, share = dark ? 1 - cov : cov, pw = 2 - 2 * share;   // pw: 2 = circle … 1 = diamond
-      const a = Math.min(.5, Math.sqrt(share / spotK(pw))); if (!dark && a < .03) continue;
-      const base = V.length, cw = toW(px, py, 0, 0), SEG = a < .15 ? 3 : 6;
-      add(cw[0], cw[1], e.z, 0, 0, 1, e.t, 1);
-      const sp = (t, cx, cy) => { const c = Math.cos(t), s = Math.sin(t); return toW(px, py, cx + a * Math.sign(c) * Math.pow(Math.abs(c), 2 / pw), cy + a * Math.sign(s) * Math.pow(Math.abs(s), 2 / pw)); };
-      if (!dark) {
-        for (let k = 0; k < SEG * 4; k++) { const w = sp(k / (SEG * 4) * Math.PI * 2, 0, 0); add(w[0], w[1], e.z, 0, 0, 1, e.t, 1); }
-      } else {
-        // ink = the cell minus a quarter paper spot in each corner (walked round so the outline stays star-shaped)
-        for (const [cx, cy, t0] of [[.5, -.5, Math.PI], [.5, .5, 1.5 * Math.PI], [-.5, .5, 2 * Math.PI], [-.5, -.5, .5 * Math.PI]]) {
-          for (let k = 0; k <= SEG; k++) { const w = sp(t0 - k / SEG * Math.PI / 2, cx, cy); add(w[0], w[1], e.z, 0, 0, 1, e.t, 1); }
-        }
-      }
-      const nr = V.length - base - 1;
-      for (let k = 0; k < nr; k++) F.push([base, base + 1 + k, base + 1 + (k + 1) % nr]);
+      emit((u, v) => toW(px, py, u, v), cov, e.z, e.t);
     }
     flush();
     return chunks;
@@ -748,10 +851,24 @@ const BR = (() => {
     let htIn = 0;
     if (P.halftone > 0 && !masked) {
       htIn = Math.min(P.halftone * P.width * .45, P.width * .55);
-      for (const rows of ribbons) for (const R of rows) {
-        const sx = R.sox ?? R.ox, sy = R.soy ?? R.oy, ix = R.six ?? R.ix, iy = R.siy ?? R.iy;
-        const wl = (sx - ix) * R.nx + (sy - iy) * R.ny, keep = Math.max(wl * .3, wl - htIn);
-        R.ox = ix + R.nx * keep; R.oy = iy + R.ny * keep; R.sox = R.ox; R.soy = R.oy;
+      // trim from the brush's REAL outer edge (steps, facets, thorns and barbs included), so the brush keeps its
+      // shape and its own outline dissolves — a smoothed edge here would turn Facet rings into plain circles
+      for (const rows of ribbons) {
+       // rect frames: cut the solid back by ONE amount along the whole side, from its straight outside, so the cut
+       // edge stays a straight line parallel to the rows of the screen (no steps where the side tapers thin)
+       let cutRect = htIn;
+       if (rows.length && rows[0].oline !== undefined) {
+         let mn = 1e9; for (const R of rows) if (R.sp > .03 && R.sp < .97) mn = Math.min(mn, (R.ox - R.ix) * R.nx + (R.oy - R.iy) * R.ny);
+         if (mn < 1e9) cutRect = Math.min(htIn, mn * .8);
+       }
+       for (const R of rows) {
+        const wl = (R.ox - R.ix) * R.nx + (R.oy - R.iy) * R.ny;
+        const keep = R.oline !== undefined ? Math.max(wl * .1, wl - cutRect) : Math.max(wl * .35, wl - htIn);
+        if (R.sg === -1) {   // this side's outside is its lo edge: eat in from there, dots go the other way
+          R.ix = R.ox - R.nx * keep; R.iy = R.oy - R.ny * keep; R.sox = R.ix; R.soy = R.iy; R.hnx = -R.nx; R.hny = -R.ny;
+        } else { R.ox = R.ix + R.nx * keep; R.oy = R.iy + R.ny * keep; R.sox = R.ox; R.soy = R.oy; }
+        R.ws = keep;
+       }
       }
     }
     if (masked && P.tipMode === 'scatter') return scatterGeometry(ribbons, P, seed);

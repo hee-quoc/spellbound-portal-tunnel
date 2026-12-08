@@ -35,6 +35,7 @@ const GUI = (() => {
       { k: 'spiralTighten', label: 'Spiral tighten', min: 0, max: .95, step: .01, show: p => p.skeleton === 'spiral' },
       { k: 'aspect', label: 'Aspect (width)', min: .4, max: 1.6, step: .01 },
       { k: 'shapeRot', label: 'Rotate', min: -180, max: 180, step: 1, show: p => p.skeleton !== 'spiral' && !(isRing(p) && p.shape === 'squircle' && p.roundness <= 2.2) },   // a circle looks the same turned: no slider
+      { k: 'twist', label: 'Twist', min: -45, max: 45, step: .5 },   // vặn xoắn: each deeper layer turns a little further (Rect twist)
       { k: 'link', type: 'select', label: 'Layers', opts: [['separate', 'Separate rings (no touch)'], ['chain', 'Chained · tail meets head (vortex)']], show: p => p.skeleton === 'ring' && p.layout === 'tunnel' },
       { k: 'tailGap', label: 'Tail gap (− overlap · + gap)', min: -.15, max: .4, step: .005, show: isChain },
       { k: 'chainDir', type: 'select', num: true, label: 'Vortex direction', opts: [[1, 'Clockwise'], [-1, 'Counter-clockwise']], show: isChain },
@@ -121,13 +122,11 @@ const GUI = (() => {
       { k: 'textBody', type: 'text', label: 'Words (one line per row)', show: p => p.textMode !== 'off' },
       { k: 'textField', type: 'select', label: 'Direction', opts: [['concentric', 'Rings · round the vanishing point'], ['parallel', 'Linear · straight stripes at one angle'], ['radial', 'Burst · rays from the vanishing point']], show: p => p.textMode !== 'off' },
       { k: 'textAngle', label: 'Angle', min: -180, max: 180, step: 1, show: p => p.textMode !== 'off' && p.textField === 'parallel' },
-      { k: 'textSize', label: 'Type size', min: .06, max: .5, step: .005, show: p => p.textMode !== 'off' },
-      { k: 'textRot', label: 'Turn', min: -45, max: 45, step: 1, show: p => p.textMode !== 'off' },
-      { k: 'textSkew', label: 'Slant', min: -45, max: 45, step: 1, show: p => p.textMode !== 'off' },
-      { k: 'textWave', label: 'Ring spacing', min: .01, max: .125, step: .0005, show: p => p.textMode !== 'off' },
+      { k: 'textSize', label: 'Type size', min: .2, max: 1, step: .01, show: p => p.textMode !== 'off' },   // 1 = the block as big as fits the frame
+      { k: 'textWave', label: 'Ring spacing', min: .01, max: .2, step: .0005, show: p => p.textMode !== 'off' },
+      { k: 'textSpread', label: 'Ring spread', min: 0, max: 3, step: .05, show: p => p.textMode !== 'off' && p.textField !== 'parallel' },
       { k: 'textDistort', label: 'Distortion', min: 0, max: .02, step: .0001, show: p => p.textMode !== 'off' },
       { k: 'textSmooth', label: 'Smoothness', min: .03, max: 1, step: .01, show: p => p.textMode !== 'off' },
-      { k: 'textRough', label: 'Uneven rings', min: 0, max: 1, step: .01, show: p => p.textMode !== 'off' },
       { k: 'textCX', label: 'Wave centre X', min: 0, max: 1, step: .01, show: p => p.textMode !== 'off' && p.textField !== 'parallel' },
       { k: 'textCY', label: 'Wave centre Y', min: 0, max: 1, step: .01, show: p => p.textMode !== 'off' && p.textField !== 'parallel' },
       { type: 'preview', which: 'ripple', show: p => p.textMode !== 'off' },
@@ -177,7 +176,6 @@ const GUI = (() => {
       { k: 'fly', label: 'Speed', min: -3, max: 3, step: .01 },
       { k: 'breathe', label: 'Breathe (ref. mount)', min: 0, max: 1.5, step: .01 },
       { k: 'breatheLength', label: 'Breathe stretches length', min: 0, max: 1.5, step: .01 },
-      { k: 'twist', label: 'Twist', min: -45, max: 45, step: .5 },
       { k: 'spin', label: 'Spin', min: -.2, max: .2, step: .002 },
     ] },
     { t: 'Shader', s: 'paint colour', c: [
@@ -220,14 +218,14 @@ const GUI = (() => {
   const BASIC = new Set(['shapeRot', 'coverage', 'chainDir',
     'tipMode', 'stampPlace', 'stampPivot', 'stampSize',
     'halftone', 'halftoneDot', 'patternScale', 'patternFit', 'patternSpacing', 'patternOuter', 'patternInner',
-    'textBody', 'textField', 'textAngle', 'textSize', 'textRot', 'textSkew', 'textWave', 'textRough', 'textCX', 'textCY', 'textAnim', 'textSpeed', 'textDistort', 'textSmooth', 
+    'textBody', 'textField', 'textAngle', 'textSize', 'textWave', 'textSpread', 'textCX', 'textCY', 'textAnim', 'textSpeed', 'textDistort', 'textSmooth', 
     'introOn', 'introDur', 'introSpin', 'count', 'spacing', 'geoRatio', 'vpX', 'vpY', 'fly', 'twist', 'spin']);
   const SAFE = {
     shapeRot: [-45, 45], aspect: [.75, 1.25], coverage: [.4, 1], rectHook: [0, 1], rectJitter: [0, .05],
     width: [.02, .25], halftone: [0, 4], halftoneDot: [.008, .03], patternScale: [.5, 1.6], patternSpacing: [-.8, 1],   // < 0 = tiles overlap, for artwork that interlocks
     introDur: [.5, 2.5], introSpin: [-1, 1], count: [11, 20], spacing: [200, 500], geoRatio: [.55, .85],
     vpX: [-.3, .3], vpY: [-.25, .65],   // vanishing point stays well inside the frame (Chevron rise sits low on purpose)
-    fly: [0, 2], twist: [-15, 15], spin: [-.05, .05],
+    fly: [0, 2], twist: [-30, 30], spin: [-.05, .05],
   };
   // brand colours offered to users (the other palettes stay in sketch.js for the dev panel / hidden styles)
   const BRAND_PALETTES = ['SB Void mono', 'SB Lilac mono', 'SB Lilac white', 'SB Lilac violet'];
@@ -259,7 +257,7 @@ const GUI = (() => {
           w.querySelector('#u_logo').onchange = async e => { const f = e.target.files[0]; if (!f) return; const ok = await Banner.loadLogo(f); toast(ok ? 'Logo added' : 'Could not read this logo'); e.target.value = ''; sync(); };
           w.querySelector('#u_logoClear').onclick = () => { Banner.clearLogo(); sync(); };
         } else if (c.type === 'brushes') {
-          const OFF_BRAND = ['bristle', 'sumi', 'nib'];   // dry bristle, sumi wash, calligraphy: kept for ?dev, not offered to customers
+          const OFF_BRAND = ['bristle', 'sumi', 'nib', 'thorn'];   // dry bristle, sumi wash, calligraphy: kept for ?dev, not offered to customers
           const keys = Object.keys(BR.LIBRARY).filter(k => k !== 'custom' && (DEV || !OFF_BRAND.includes(k)));
           w.innerHTML = `<label>Brush</label><div class="brushes" role="radiogroup" aria-label="Brush">${keys.map(k =>
             `<button type="button" class="bt" role="radio" data-k="${k}" title="${BR.LIBRARY[k].name}"><canvas width="240" height="70"></canvas><span>${BR.LIBRARY[k].name}</span></button>`).join('')}

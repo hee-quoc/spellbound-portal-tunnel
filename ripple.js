@@ -33,10 +33,12 @@ const RippleText = (() => {
     //    if the widest runs past 84% of the frame, lines 0.92 em apart, the block centred, turned, then slanted
     const L = lines(P); if (!L.length) return c;
     const S = Math.min(W, H);
-    let em = P.textSize * S * 1.6;
-    g.font = `400 ${em}px ${FONT}`;
-    const wmax = Math.max(...L.map(t => g.measureText(t).width));
-    if (wmax > S * .84) em *= S * .84 / wmax;
+    // Type size is a share of the largest block that fits: 1 = the widest line fills 84% of the width and the
+    // block 84% of the height; every smaller value scales it down from there (so the slider always responds)
+    g.font = `400 100px ${FONT}`;
+    const wmax = Math.max(...L.map(t => g.measureText(t).width)) / 100, hmax = (L.length - 1) * .92 + 1;
+    const fit = Math.min(W * .84 / wmax, H * .84 / hmax);
+    let em = fit * Math.min(1, Math.max(.05, P.textSize));
     g.font = `400 ${em}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = ink;
     g.save(); g.translate(W / 2, H / 2); g.rotate((P.textRot || 0) * Math.PI / 180); g.transform(1, 0, Math.tan((P.textSkew || 0) * Math.PI / 180), 1, 0, 0);
     const lh = em * .92, y0 = -(L.length - 1) * lh / 2;
@@ -113,6 +115,13 @@ const RippleText = (() => {
   //   Rings: phase = (distance to the centre + noise) — pushed along the radius. Linear: phase = position across
   //   straight stripes at one angle — pushed across the stripes. Burst: rays round the centre — pushed sideways.
   //   Scaling → textWave (ring spacing)   Distortion → textDistort   Smoothness → textSmooth   textRough → uneven rings
+  // ring phase at radius r: with spread g > 0 the rings widen away from the centre like ripples on water
+  // (spacing grows by g × the base spacing every quarter-frame), so the outer type tears less finely
+  function ringPhase(r, per, g, S) {
+    const R0 = .25 * S;
+    return g > 1e-3 ? 2 * Math.PI * R0 / (g * per) * Math.log(1 + g * r / R0) : 2 * Math.PI * r / per;
+  }
+
   function glass(P, c, W, H, ink, cx, cy, phase) {
     const g = c.getContext('2d', { willReadFrequently: true });
     // the flat type only changes with the words / size / turn: a travelling wave reuses it every frame
@@ -124,7 +133,7 @@ const RippleText = (() => {
     // STATIC part, built once per setting: which pixels can receive ink (within the largest push of the type),
     // and for each of them its phase before time and the direction it is pushed in. A travelling wave then only
     // recomputes sin / tanh per pixel, so it runs at full resolution.
-    const fk = [mk, P.textField, P.textAngle, P.textWave, P.textRough, P.textSmooth, P.textDistort, cx.toFixed(2), cy.toFixed(2)].join('|');
+    const fk = [mk, P.textField, P.textAngle, P.textWave, P.textRough, P.textSmooth, P.textDistort, P.textSpread, cx.toFixed(2), cy.toFixed(2)].join('|');
     if (fieldCache.key !== fk) {
       const R = Math.ceil(amp * kk) + 2, near = new Uint8Array(W * H), tmp = new Uint8Array(W * H);
       for (let y = 0; y < H; y++) {           // dilate the type by R: rows, then columns (running counts)
@@ -147,7 +156,7 @@ const RippleText = (() => {
         let ph, ux, uy;
         if (P.textField === 'parallel') { ph = (dx * nx + dy * ny + rough * nz) * w; ux = nx; uy = ny; }
         else if (P.textField === 'radial') { const r = Math.hypot(dx, dy) || 1e-4; ph = (Math.atan2(dy, dx) + rough * nz / Math.max(r, per)) * rays; ux = -dy / r; uy = dx / r; }
-        else { const r = Math.hypot(dx, dy) || 1e-4; ph = (r + rough * nz) * w; ux = dx / r; uy = dy / r; }
+        else { const r = Math.hypot(dx, dy) || 1e-4; ph = ringPhase(r + rough * nz, per, P.textSpread || 0, S); ux = dx / r; uy = dy / r; }
         idx[j] = i; base[j] = ph; UX[j] = ux; UY[j] = uy; j++;
       }
       Object.assign(fieldCache, { key: fk, idx, base, UX, UY, out: g.createImageData(W, H) });
@@ -181,7 +190,7 @@ const RippleText = (() => {
 
 
   function keyOf(P, W, H, ink) {
-    return [W, H, ink, P.textBody, P.textSize, P.textField, P.textAngle, P.textSpike, P.textDensity, P.textCut, P.textSeed, P.textStyle, P.textWave, P.textDistort, P.textSmooth, P.textSkew, P.textRot, P.textRough, P.textCX, P.textCY,
+    return [W, H, ink, P.textBody, P.textSize, P.textField, P.textAngle, P.textSpike, P.textDensity, P.textCut, P.textSeed, P.textStyle, P.textWave, P.textDistort, P.textSmooth, P.textSkew, P.textRot, P.textRough, P.textCX, P.textCY, P.textSpread,
       0, 0].join('|');
   }
 
@@ -199,7 +208,7 @@ const RippleText = (() => {
       let ph;
       if (P.textField === 'parallel') ph = (dx * nx + dy * ny + rough * nz) * w;
       else if (P.textField === 'radial') ph = Math.atan2(dy, dx) * Math.max(8, Math.round(2 * Math.PI * S * .3 / per));
-      else ph = (Math.hypot(dx, dy) + rough * nz) * w;
+      else ph = ringPhase(Math.hypot(dx, dy) + rough * nz, per, P.textSpread || 0, S);
       const v = (Math.tanh(kk * Math.sin(ph - (phase || 0))) * .5 + .5) * 255, o = (y * S + x) * 4;
       D[o] = D[o + 1] = D[o + 2] = v; D[o + 3] = 255;
     }
