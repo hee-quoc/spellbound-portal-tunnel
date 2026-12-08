@@ -16,6 +16,7 @@ colorScheme.unshift(
   { name: 'SB Void mono',  colors: ['#020926', '#6f16a0'] },
   { name: 'SB Lilac mono', colors: ['#a490ff', '#b4a4fc'] },
   { name: 'SB Lilac white', colors: ['#a490ff', '#ffffff'] },   // brand assets: white paint on lilac
+  { name: 'SB Lilac violet', colors: ['#a490ff', '#6a02c6'] },   // ripple-text reference (UNLOCK YOUR MAGIC): violet type on lilac
   { name: 'SB Banner',     colors: ['#4b2d8f', '#b9b2de'] },   // brand banners: pale lilac paint on deep violet
   // edition palettes
   { name: 'SB Sci-fi',     colors: ['#04060d', '#00e5ff', '#ff2bd6', '#3a5cff', '#d9fbff'] },
@@ -61,6 +62,9 @@ const BASE = {
   // motion banner (banner.js): text / logo animated over the portal, timed from the portal opening
   bannerMode: 'off', bannerText: 'Go\nstep\nbeyond\nthe\nordinary', bannerSize: .16, bannerPanel: .5, bannerShift: .22,
   bannerDelay: .6, bannerPos: 'center', bannerPlate: true, bannerLogo: true, bannerLogoSize: .3, bannerLogoTint: true,
+  // ripple text (ripple.js): spiky type over the portal, or on its own
+  textMode: 'off', textBody: 'Unlock\nyour\nmagic', textSize: .44, textField: 'concentric', textAngle: 35, textSpike: .07,
+  textDensity: .7, textCut: .5, textSeed: 3, textStyle: 'glass', textWave: .042, textDistort: .005, textSmooth: .35, textRough: 0, textRot: 0, textSkew: 0, textCX: .51, textCY: .48, textAnim: false, textSpeed: 1,
   // colour
   palette: 'SB Void', skipBg: true, seed: 7,
 };
@@ -237,8 +241,9 @@ function draw() {
     frustum(-right * (1 + sx), right * (1 - sx), -top * (1 + sy), top * (1 - sy), near, 30000);
   }
   camera(0, 0, PARAMS.camZ, PARAMS.lookX, PARAMS.lookY, PARAMS.camZ - 1000, 0, 1, 0);
-  motif.run(PARAMS, clock);
+  if (!RippleText.hidesPortal(PARAMS)) motif.run(PARAMS, clock);
   Banner.draw(PARAMS, clock);
+  RippleText.draw(PARAMS, clock);
   if (wantPNG) { wantPNG = false; cnv.elt.toBlob(b => b && GUI.showPNG(b), 'image/png'); }
 }
 
@@ -284,7 +289,7 @@ function setParam(k, v) {
 }
 // "Lock skeleton + brush" keeps these when switching presets or summoning
 const SHAPE_KEYS = SKELETON_KEYS.concat(BRUSH_KEYS);
-const BANNER_KEYS = ['bannerMode', 'bannerText', 'bannerSize', 'bannerPanel', 'bannerShift', 'bannerDelay', 'bannerPos', 'bannerPlate', 'bannerLogo', 'bannerLogoSize', 'bannerLogoTint'];
+const BANNER_KEYS = ['textMode', 'textBody', 'textSize', 'textField', 'textAngle', 'textSpike', 'textDensity', 'textCut', 'textSeed', 'textStyle', 'textWave', 'textDistort', 'textSmooth', 'textSkew', 'textRot', 'textRough', 'textCX', 'textCY', 'textAnim', 'textSpeed', 'bannerMode', 'bannerText', 'bannerSize', 'bannerPanel', 'bannerShift', 'bannerDelay', 'bannerPos', 'bannerPlate', 'bannerLogo', 'bannerLogoSize', 'bannerLogoTint'];
 function applyPreset(p, keepShape) {
   const keep = {};
   if (keepShape) SHAPE_KEYS.forEach(k => keep[k] = PARAMS[k]);

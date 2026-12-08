@@ -188,3 +188,15 @@ label.btn{display:inline-flex}
 .bt[hidden]{display:none}
 .btn.sm{padding:6px 11px;font-size:12px;border-radius:9px;gap:5px}
 .upl-row{gap:6px;align-items:center}
+
+/* Portal / Text mode switch */
+.seg{display:inline-flex;background:var(--raise);border:1px solid var(--line);border-radius:12px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;border-radius:9px;padding:6px 14px;font:600 13px/1 inherit;color:var(--fg);cursor:pointer;opacity:.6}
+.seg button.on{background:var(--ink);color:#fff;opacity:1}
+/* text mode: the portal styles do not apply */
+body.text-mode .sec:has(#presets), body.text-mode #styleTag{display:none}
+
+/* brand type for ripple text */
+@font-face{font-family:"SpellBound Sans";src:url("fonts/SpellBoundSans-Black.otf") format("opentype");font-weight:400 900;font-display:block}
+.pv.ripple{max-width:140px;margin:0 auto;aspect-ratio:1}
+body.text-mode #stage{cursor:crosshair}

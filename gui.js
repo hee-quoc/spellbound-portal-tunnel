@@ -117,6 +117,23 @@ const GUI = (() => {
       { k: 'bannerLogoSize', label: 'Logo size', min: .08, max: .7, step: .01, show: p => p.bannerMode !== 'off' && Banner.hasLogo() },
       { k: 'bannerLogoTint', type: 'toggle', label: 'Paint the logo in the type colour', show: p => p.bannerMode !== 'off' && Banner.hasLogo() },
     ] }] : []),   // banner motion is switched off for now (Banner.ENABLED in banner.js)
+    { t: 'Ripple text', s: 'spiky type', open: true, c: [
+      { k: 'textBody', type: 'text', label: 'Words (one line per row)', show: p => p.textMode !== 'off' },
+      { k: 'textField', type: 'select', label: 'Direction', opts: [['concentric', 'Rings · round the vanishing point'], ['parallel', 'Linear · straight stripes at one angle'], ['radial', 'Burst · rays from the vanishing point']], show: p => p.textMode !== 'off' },
+      { k: 'textAngle', label: 'Angle', min: -180, max: 180, step: 1, show: p => p.textMode !== 'off' && p.textField === 'parallel' },
+      { k: 'textSize', label: 'Type size', min: .06, max: .5, step: .005, show: p => p.textMode !== 'off' },
+      { k: 'textRot', label: 'Turn', min: -45, max: 45, step: 1, show: p => p.textMode !== 'off' },
+      { k: 'textSkew', label: 'Slant', min: -45, max: 45, step: 1, show: p => p.textMode !== 'off' },
+      { k: 'textWave', label: 'Ring spacing', min: .01, max: .125, step: .0005, show: p => p.textMode !== 'off' },
+      { k: 'textDistort', label: 'Distortion', min: 0, max: .02, step: .0001, show: p => p.textMode !== 'off' },
+      { k: 'textSmooth', label: 'Smoothness', min: .03, max: 1, step: .01, show: p => p.textMode !== 'off' },
+      { k: 'textRough', label: 'Uneven rings', min: 0, max: 1, step: .01, show: p => p.textMode !== 'off' },
+      { k: 'textCX', label: 'Wave centre X', min: 0, max: 1, step: .01, show: p => p.textMode !== 'off' && p.textField !== 'parallel' },
+      { k: 'textCY', label: 'Wave centre Y', min: 0, max: 1, step: .01, show: p => p.textMode !== 'off' && p.textField !== 'parallel' },
+      { type: 'preview', which: 'ripple', show: p => p.textMode !== 'off' },
+      { k: 'textAnim', type: 'toggle', label: 'Travelling wave (animated)', show: p => p.textMode !== 'off' },
+      { k: 'textSpeed', label: 'Wave speed', min: .1, max: 4, step: .1, show: p => p.textMode !== 'off' && p.textAnim },
+    ] },
     { t: 'Brush texture', s: 'bristles · dry · paint-on', open: true, c: [
       { k: 'bristles', label: 'Bristles (0 = solid)', min: 0, max: 60, step: 1 },
       { k: 'dry', label: 'Dry brush', min: 0, max: 1, step: .01, show: p => p.bristles > 0 },
@@ -187,10 +204,11 @@ const GUI = (() => {
   const items = [], groups = [];
   let styleName = '';
   const fill = r => { const a = +r.min, b = +r.max, v = +r.value; r.style.setProperty('--p', ((v - a) / ((b - a) || 1) * 100) + '%'); };
-  const SHOW_KEYS = ['stepAmp', 'nibAmt', 'bristles', 'coverage', 'halftone'];   // sliders that reveal other rows
+  const SHOW_KEYS = ['stepAmp', 'nibAmt', 'bristles', 'coverage', 'halftone'];   // (selects always re-sync)   // sliders that reveal other rows
   function previews() {
     const a = document.getElementById('pv_spine'), b = document.getElementById('pv_brush');
     try { if (a) BR.drawSpinePreview(a, PARAMS); if (b) BR.drawBrushPreview(b, PARAMS); } catch (e) { /* preview is best-effort */ }
+    const r = document.getElementById('pv_ripple'); if (r && !r.closest('.ctl').hidden && PARAMS.textMode === 'only') { try { RippleText.drawTexture(r, PARAMS, 0); } catch (e) { } }
   }
   const $ = id => document.getElementById(id);
   const fmtV = (v, st) => st >= 1 ? String(Math.round(v)) : String(+(+v).toFixed(st < .01 ? 3 : 2));
@@ -202,6 +220,7 @@ const GUI = (() => {
   const BASIC = new Set(['shapeRot', 'coverage', 'chainDir',
     'tipMode', 'stampPlace', 'stampPivot', 'stampSize',
     'halftone', 'halftoneDot', 'patternScale', 'patternFit', 'patternSpacing', 'patternOuter', 'patternInner',
+    'textBody', 'textField', 'textAngle', 'textSize', 'textRot', 'textSkew', 'textWave', 'textRough', 'textCX', 'textCY', 'textAnim', 'textSpeed', 'textDistort', 'textSmooth', 
     'introOn', 'introDur', 'introSpin', 'count', 'spacing', 'geoRatio', 'vpX', 'vpY', 'fly', 'twist', 'spin']);
   const SAFE = {
     shapeRot: [-45, 45], aspect: [.75, 1.25], coverage: [.4, 1], rectHook: [0, 1], rectJitter: [0, .05],
@@ -211,7 +230,7 @@ const GUI = (() => {
     fly: [0, 2], twist: [-15, 15], spin: [-.05, .05],
   };
   // brand colours offered to users (the other palettes stay in sketch.js for the dev panel / hidden styles)
-  const BRAND_PALETTES = ['SB Void mono', 'SB Lilac mono', 'SB Lilac white'];
+  const BRAND_PALETTES = ['SB Void mono', 'SB Lilac mono', 'SB Lilac white', 'SB Lilac violet'];
   const PALETTES = () => colorScheme.filter(sc => BRAND_PALETTES.includes(sc.name));
 
   function build() {
@@ -229,7 +248,7 @@ const GUI = (() => {
           w.querySelector('select').addEventListener('change', e => { setParam(c.k, c.num ? +e.target.value : e.target.value); if (c.k === 'layout' || c.k === 'brush' || c.k === 'skeleton') styleName = ''; sync(); });
         } else if (c.type === 'toggle') {
           w.innerHTML = `<label class="tog"><input type="checkbox" id="c_${c.k}"> ${c.label}</label>`;
-          w.querySelector('input').addEventListener('change', e => setParam(c.k, e.target.checked));
+          w.querySelector('input').addEventListener('change', e => { setParam(c.k, e.target.checked); sync(); });
         } else if (c.type === 'text') {
           w.innerHTML = `<label for="c_${c.k}">${c.label}</label><textarea id="c_${c.k}" rows="4" spellcheck="false"></textarea>`;
           w.querySelector('textarea').addEventListener('input', e => setParam(c.k, e.target.value));
@@ -270,7 +289,7 @@ const GUI = (() => {
             `<button type="button" class="pal" role="radio" data-name="${sc.name}" title="${sc.name}"><span class="sw">${sc.colors.map(h => `<i style="background:${h}"></i>`).join('')}</span>${sc.name.replace(/^SB /, '')}</button>`).join('')}</div>`;
           w.querySelectorAll('.pal').forEach(b => b.onclick = () => { setParam('palette', b.dataset.name); sync(); });
         } else if (c.type === 'preview') {
-          w.innerHTML = `<canvas class="pv ${c.which}" id="pv_${c.which}" width="${c.which === 'spine' ? 280 : 560}" height="${c.which === 'spine' ? 280 : 120}" aria-label="${c.which === 'spine' ? 'Skeleton preview' : 'Brush stroke preview'}"></canvas>`;
+          w.innerHTML = `<canvas class="pv ${c.which}" id="pv_${c.which}" width="${c.which === 'spine' ? 280 : c.which === 'ripple' ? 200 : 560}" height="${c.which === 'spine' ? 280 : c.which === 'ripple' ? 200 : 120}" aria-label="${c.which === 'spine' ? 'Skeleton preview' : c.which === 'ripple' ? 'Ring texture preview' : 'Brush stroke preview'}"></canvas>`;
         } else if (c.type === 'upload') {
           const id = c.which, label = id === 'spine' ? 'Upload SVG path' : (DEV ? 'Upload SVG brush tip' : 'Upload brush artwork (SVG)');
           const hint = id === 'spine'
@@ -351,6 +370,7 @@ const GUI = (() => {
       b.onclick = () => { setParam('palette', sc.name); PARAMS.theme = 'none'; sync(); };
       ph.appendChild(b);
     });
+    document.querySelectorAll('#modeSwitch button').forEach(b => b.onclick = () => { setParam('textMode', b.dataset.mode === 'text' ? 'only' : 'off'); sync(); });
     buildChrome();
     $('showAll').addEventListener('change', sync);
     if (!DEV) $('showAll').closest('label').hidden = true;
@@ -363,7 +383,20 @@ const GUI = (() => {
     $('mClose').onclick = () => { if (!recording) { $('modal').hidden = true; $('mSave').textContent = 'Download'; } };
     $('modal').addEventListener('click', e => { if (e.target.id === 'modal' && !recording) $('modal').hidden = true; });
     new ResizeObserver(() => fitStage()).observe($('stage'));
-    $('stage').addEventListener('click', () => openPortal());
+    $('stage').addEventListener('click', () => { if (PARAMS.textMode !== 'only') openPortal(); });
+    {
+      let drag = false;
+      const setC = e => {
+        const r = (document.querySelector('#stage canvas') || $('stage')).getBoundingClientRect();
+        PARAMS.textCX = +Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)).toFixed(3);
+        PARAMS.textCY = +Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)).toFixed(3);
+        sync();
+      };
+      $('stage').addEventListener('pointerdown', e => { if (PARAMS.textMode !== 'only' || PARAMS.textField === 'parallel') return; drag = true; try { $('stage').setPointerCapture(e.pointerId); } catch (_) { } setC(e); });
+      $('stage').addEventListener('pointermove', e => { if (drag) setC(e); });
+      $('stage').addEventListener('pointerup', () => { drag = false; });
+      $('stage').addEventListener('pointercancel', () => { drag = false; });
+    }
     $('stage').title = 'Click to open the portal';
     sync();
   }
@@ -457,10 +490,14 @@ const GUI = (() => {
     const own = $('bt_custom');
     if (own) { const has = BR.hasPattern() || BR.hasTip(); own.hidden = !has; if (has && own.dataset.drawn !== String(BR.tipVersion ? BR.tipVersion() : 1)) { BR.drawBrushPreview(own.querySelector('canvas'), Object.assign({}, PARAMS, { brush: 'custom' })); } }
     document.querySelectorAll('.bt').forEach(b => { const on = b.dataset.k === PARAMS.brush; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
-    groups.forEach(det => { det.hidden = !items.some(it => it.det === det && !it.w.hidden); });
+    // Portal / Text mode: the text mode shows only the ripple-text controls, the portal mode never shows them
+    const textMode = PARAMS.textMode === 'only';
+    groups.forEach((det, gi) => { det.hidden = (GROUPS[gi].t === 'Ripple text') !== textMode || !items.some(it => it.det === det && !it.w.hidden); });
+    document.querySelectorAll('#modeSwitch button').forEach(b => { const on = (b.dataset.mode === 'text') === textMode; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+    document.body.classList.toggle('text-mode', textMode);
     document.querySelectorAll('.pal').forEach(b => { const on = b.dataset.name === PARAMS.palette; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
     document.querySelectorAll('#presets .chip').forEach(b => { const on = b.dataset.name === styleName; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
-    $('styleTag').textContent = $('inspTitle').textContent = styleName || 'Custom look';
+    $('styleTag').textContent = $('inspTitle').textContent = PARAMS.textMode === 'only' ? 'Ripple text' : (styleName || 'Custom look');
     if (BR.patternTiles) { const T = BR.patternTiles(); ['outer', 'inner', 'start', 'end'].forEach(k => { const b = $('pt_' + k); if (b) { b.textContent = T[k] ? '✓' : '—'; $('pt_' + k + 'Clear').hidden = !T[k]; } }); }
     const lc = $('u_logoClear'); if (lc) lc.hidden = !Banner.hasLogo();
     document.querySelectorAll('#panel input[type=range]').forEach(fill);
