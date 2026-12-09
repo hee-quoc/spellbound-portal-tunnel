@@ -342,7 +342,7 @@ const GUI = (() => {
     const pr = $('presets');
     PRESETS.forEach((p, i) => {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'chip style' + (i === 0 ? ' on' : '');
-      b.innerHTML = `<img alt="" width="64" height="80"><span>${p.name}</span>`;
+      b.innerHTML = `<img alt="" width="64" height="64"><span>${p.name}</span>`;
       b.setAttribute('role', 'radio'); b.dataset.name = p.name;
       b.onclick = () => { applyPreset(p.p, lock('shape')); styleName = p.name; sync(); };
       pr.appendChild(b);

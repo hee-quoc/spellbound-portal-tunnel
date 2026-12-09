@@ -201,12 +201,13 @@ function setup() {
 // One still frame of every style for the style cards (rendered once, on the main canvas, then the live look is restored).
 function renderThumbs() {
   const keep = PARAMS, keepClock = clock, out = [];
-  const off = document.createElement('canvas'); off.width = 128; off.height = 160;
+  const off = document.createElement('canvas'); off.width = 128; off.height = 128;   // square thumbnails
   const g = off.getContext('2d');
   for (const p of PRESETS) {
     PARAMS = presetParams(p.p); PARAMS.introStart = null; needGeo = needMotif = true; clock = 3;
     redraw();
-    g.drawImage(drawingContext.canvas, 0, 0, off.width, off.height);
+    { const c = drawingContext.canvas, sq = Math.min(c.width, c.height);   // the middle square of the frame
+      g.drawImage(c, (c.width - sq) / 2, (c.height - sq) / 2, sq, sq, 0, 0, off.width, off.height); }
     out.push(off.toDataURL('image/jpeg', .85));
   }
   PARAMS = keep; clock = keepClock; needGeo = needMotif = true; redraw();
