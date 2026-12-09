@@ -118,9 +118,7 @@ const GUI = (() => {
       { k: 'bannerLogoSize', label: 'Logo size', min: .08, max: .7, step: .01, show: p => p.bannerMode !== 'off' && Banner.hasLogo() },
       { k: 'bannerLogoTint', type: 'toggle', label: 'Paint the logo in the type colour', show: p => p.bannerMode !== 'off' && Banner.hasLogo() },
     ] }] : []),   // banner motion is switched off for now (Banner.ENABLED in banner.js)
-    { t: 'Ripple text', s: 'spiky type', open: true, c: [
-      { k: 'textBody', type: 'text', label: 'Words (one line per row)', show: p => p.textMode !== 'off' },
-      { k: 'textField', type: 'select', label: 'Direction', opts: [['concentric', 'Rings · round the vanishing point'], ['parallel', 'Linear · straight stripes at one angle'], ['radial', 'Burst · rays from the vanishing point']], show: p => p.textMode !== 'off' },
+    { t: 'Ripple text', s: 'glass ripple', open: true, c: [
       { k: 'textAngle', label: 'Angle', min: -180, max: 180, step: 1, show: p => p.textMode !== 'off' && p.textField === 'parallel' },
       { k: 'textSize', label: 'Type size', min: .2, max: 1, step: .01, show: p => p.textMode !== 'off' },   // 1 = the block as big as fits the frame
       { k: 'textWave', label: 'Ring spacing', min: .01, max: .2, step: .0005, show: p => p.textMode !== 'off' },
@@ -218,7 +216,7 @@ const GUI = (() => {
   const BASIC = new Set(['shapeRot', 'coverage', 'chainDir',
     'tipMode', 'stampPlace', 'stampPivot', 'stampSize',
     'halftone', 'halftoneDot', 'patternScale', 'patternFit', 'patternSpacing', 'patternOuter', 'patternInner',
-    'textBody', 'textField', 'textAngle', 'textSize', 'textWave', 'textSpread', 'textCX', 'textCY', 'textAnim', 'textSpeed', 'textDistort', 'textSmooth', 
+    'textAngle', 'textSize', 'textWave', 'textSpread', 'textCX', 'textCY', 'textAnim', 'textSpeed', 'textDistort', 'textSmooth', 
     'introOn', 'introDur', 'introSpin', 'count', 'spacing', 'geoRatio', 'vpX', 'vpY', 'fly', 'twist', 'spin']);
   const SAFE = {
     shapeRot: [-45, 45], aspect: [.75, 1.25], coverage: [.4, 1], rectHook: [0, 1], rectJitter: [0, .05],
@@ -338,7 +336,7 @@ const GUI = (() => {
         }
         grp.appendChild(w); items.push({ c, w, det });
       });
-      panel.appendChild(det);
+      (g.t === 'Skeleton' && $('skelHost') ? $('skelHost') : panel).appendChild(det);   // the skeleton lives in the left column
     });
 
     const pr = $('presets');
@@ -369,6 +367,9 @@ const GUI = (() => {
       ph.appendChild(b);
     });
     document.querySelectorAll('#modeSwitch button').forEach(b => b.onclick = () => { setParam('textMode', b.dataset.mode === 'text' ? 'only' : 'off'); sync(); });
+    // text mode, left column: the words and the wave direction
+    $('sideText').addEventListener('input', e => setParam('textBody', e.target.value));
+    document.querySelectorAll('#dirTiles .dir').forEach(b => b.onclick = () => { setParam('textField', b.dataset.k); sync(); });
     buildChrome();
     $('showAll').addEventListener('change', sync);
     if (!DEV) $('showAll').closest('label').hidden = true;
@@ -493,6 +494,8 @@ const GUI = (() => {
     groups.forEach((det, gi) => { det.hidden = (GROUPS[gi].t === 'Ripple text') !== textMode || !items.some(it => it.det === det && !it.w.hidden); });
     document.querySelectorAll('#modeSwitch button').forEach(b => { const on = (b.dataset.mode === 'text') === textMode; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
     document.body.classList.toggle('text-mode', textMode);
+    { const ta = $('sideText'); if (ta && document.activeElement !== ta) ta.value = PARAMS.textBody || ''; }
+    document.querySelectorAll('#dirTiles .dir').forEach(b => { const on = b.dataset.k === PARAMS.textField; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
     document.querySelectorAll('.pal').forEach(b => { const on = b.dataset.name === PARAMS.palette; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
     document.querySelectorAll('#presets .chip').forEach(b => { const on = b.dataset.name === styleName; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
     $('styleTag').textContent = $('inspTitle').textContent = PARAMS.textMode === 'only' ? 'Ripple text' : (styleName || 'Custom look');

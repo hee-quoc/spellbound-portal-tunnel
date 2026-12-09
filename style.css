@@ -203,3 +203,20 @@ body.text-mode #stage{cursor:crosshair}
 /* mode switch lives in the sidebar, full width under the logo */
 .seg.side-mode{display:flex;width:100%;margin:0 0 14px}
 .seg.side-mode button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 10px}
+/* text mode, left column */
+.text-only{display:none}
+body.text-mode .text-only{display:block}
+#sideText{width:100%;min-height:76px;resize:vertical;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:9px 11px;font:600 14px/1.35 inherit;color:var(--fg)}
+.dirs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.dir{display:flex;flex-direction:column;align-items:center;gap:6px;border:1px solid var(--line);border-radius:12px;background:var(--raise);padding:10px 4px 8px;cursor:pointer;color:var(--soft);font:500 11px/1 inherit}
+.dir svg{width:34px;height:34px}
+.dir:hover{border-color:var(--fg)}
+.dir.on{border-color:var(--fg);box-shadow:0 0 0 1px var(--fg);color:var(--fg);background:var(--panel);font-weight:600}
+/* skeleton group in the left column (portal mode) */
+body.text-mode .portal-only{display:none}
+.side-skel details{border:0}
+.side-skel summary{padding:0 2px 10px;font-size:12px}
+.side-skel summary small{display:none}
+.side-skel .grp{padding:0}
+.side-skel .ctl.slider{grid-template-columns:minmax(0,1fr) 104px 40px}
+.side-skel .pv.spine{max-width:96px}
