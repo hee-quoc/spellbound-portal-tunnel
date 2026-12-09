@@ -200,3 +200,6 @@ body.text-mode .sec:has(#presets), body.text-mode #styleTag{display:none}
 @font-face{font-family:"SpellBound Sans";src:url("fonts/SpellBoundSans-Black.otf") format("opentype");font-weight:400 900;font-display:block}
 .pv.ripple{max-width:140px;margin:0 auto;aspect-ratio:1}
 body.text-mode #stage{cursor:crosshair}
+/* mode switch lives in the sidebar, full width under the logo */
+.seg.side-mode{display:flex;width:100%;margin:0 0 14px}
+.seg.side-mode button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 10px}
