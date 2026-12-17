@@ -239,7 +239,8 @@ const RippleText = (() => {
       0, 0].join('|');
   }
 
-  function active(P) { return P.textMode === 'only'; }   // text is its own mode: never layered over the portal
+  // 'only' = text is the whole picture; 'combo' = the portal runs and the words sit in its mouth (on a plate of paper)
+  function active(P) { return P.textMode === 'only' || P.textMode === 'combo'; }
   function hidesPortal(P) { return P.textMode === 'only'; }
 
   // draw the type layer on top of the WebGL frame (screen-aligned)
@@ -263,16 +264,27 @@ const RippleText = (() => {
   // draw the type layer on top of the frame; a travelling wave is rebuilt every frame (static field cached)
   function draw(P, t) {
     if (!active(P)) return;
-    const ink = (P.wallColors && P.wallColors[0]) || '#ffffff', anim = !!P.textAnim;
+    const ink = (P.wallColors && P.wallColors[0]) || '#ffffff', anim = !!P.textAnim, combo = P.textMode === 'combo';
     const phase = anim ? (t || 0) * (P.textSpeed || 1) * 4 : 0;
-    const key = keyOf(P, width, height, ink) + (anim ? '|' + phase.toFixed(3) : '');
+    // combo: the block is laid out at the frame centre with its own size, then moved onto the vanishing point
+    if (combo) { const z = P.comboSize ?? .42;   // smaller words: the ripple shrinks with them, so the letters stay as clean as in Text mode
+      P = Object.assign({}, P, { textSize: z, textCX: .5, textCY: .5, textDistort: (P.textDistort || 0) * z, textWave: Math.max(.006, (P.textWave || .04) * z * 1.4) }); }
+    const vx = combo ? (P.vpX || 0) : 0, vy = combo ? (P.vpY || 0) : 0, plate = combo ? (P.comboPlate ?? .3) : 0;
+    const key = keyOf(P, width, height, ink) + (anim ? '|' + phase.toFixed(3) : '') + (combo ? `|c${vx}|${vy}|${plate}|${P.bgHex}` : '');
     const dens = pixelDensity(), key2 = key + '|' + dens;
     if (key2 !== cacheKey || !layer) {
       // built at the frame's real pixel size (×2 on retina), also while the wave travels: never upscaled
       layer = build(P, Math.round(width * dens), Math.round(height * dens), ink, phase);
       cacheKey = key2;
       if (!pg || pg.width !== width || pg.height !== height || pg._pixelDensity !== dens) { if (pg) pg.remove(); pg = createGraphics(width, height); pg.pixelDensity(dens); }
-      const g = pg.drawingContext; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, layer.width, layer.height); g.drawImage(layer, 0, 0);
+      const g = pg.drawingContext; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, layer.width, layer.height);
+      const ox = vx * layer.width, oy = vy * layer.height;
+      if (plate > 0) {
+        // the portal's mouth: a disc of the background colour so the rings pass behind the words
+        g.fillStyle = P.bgHex || '#000'; g.beginPath();
+        g.arc(layer.width / 2 + ox, layer.height / 2 + oy, plate * Math.min(layer.width, layer.height), 0, Math.PI * 2); g.fill();
+      }
+      g.drawImage(layer, ox, oy);
     }
     push();
     resetShader();

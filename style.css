@@ -222,3 +222,6 @@ body.text-mode .portal-only{display:none}
 .side-skel .pv.spine{max-width:96px}
 .svg-row{margin-top:8px;gap:6px}
 #sideText.muted{opacity:.45}
+/* portal + text: both left columns apply */
+body.combo-mode .text-only{display:block}
+.seg.side-mode button{padding:8px 4px;gap:4px}

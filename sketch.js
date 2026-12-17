@@ -64,7 +64,7 @@ const BASE = {
   bannerDelay: .6, bannerPos: 'center', bannerPlate: true, bannerLogo: true, bannerLogoSize: .3, bannerLogoTint: true,
   // ripple text (ripple.js): spiky type over the portal, or on its own
   textMode: 'off', textBody: 'Unlock\nyour\nmagic', textSize: 1, textField: 'concentric', textAngle: 35, textSpike: .07,
-  textDensity: .7, textCut: .5, textSeed: 3, textStyle: 'glass', textWave: .042, textDistort: .005, textSmooth: .35, textRough: 0, textRot: 0, textSkew: 0, textCX: .51, textCY: .48, textSpread: .8, textEllipse: 1, textAnim: false, textSpeed: 1,
+  textDensity: .7, textCut: .5, textSeed: 3, textStyle: 'glass', textWave: .042, textDistort: .005, textSmooth: .35, textRough: 0, textRot: 0, textSkew: 0, textCX: .51, textCY: .48, textSpread: .8, textEllipse: 1, comboSize: .42, comboPlate: .3, textAnim: false, textSpeed: 1,
   // colour
   palette: 'SB Void', skipBg: true, seed: 7,
 };
@@ -305,7 +305,7 @@ function setParam(k, v) {
 }
 // "Lock skeleton + brush" keeps these when switching presets or summoning
 const SHAPE_KEYS = SKELETON_KEYS.concat(BRUSH_KEYS);
-const BANNER_KEYS = ['textMode', 'textBody', 'textSize', 'textField', 'textAngle', 'textSpike', 'textDensity', 'textCut', 'textSeed', 'textStyle', 'textWave', 'textDistort', 'textSmooth', 'textSkew', 'textRot', 'textRough', 'textCX', 'textCY', 'textSpread', 'textEllipse', 'textAnim', 'textSpeed', 'bannerMode', 'bannerText', 'bannerSize', 'bannerPanel', 'bannerShift', 'bannerDelay', 'bannerPos', 'bannerPlate', 'bannerLogo', 'bannerLogoSize', 'bannerLogoTint'];
+const BANNER_KEYS = ['textMode', 'textBody', 'textSize', 'textField', 'textAngle', 'textSpike', 'textDensity', 'textCut', 'textSeed', 'textStyle', 'textWave', 'textDistort', 'textSmooth', 'textSkew', 'textRot', 'textRough', 'textCX', 'textCY', 'textSpread', 'textEllipse', 'comboSize', 'comboPlate', 'textAnim', 'textSpeed', 'bannerMode', 'bannerText', 'bannerSize', 'bannerPanel', 'bannerShift', 'bannerDelay', 'bannerPos', 'bannerPlate', 'bannerLogo', 'bannerLogoSize', 'bannerLogoTint'];
 const halftoneMemory = new Map(); let currentPreset = PRESETS[0] ? PRESETS[0].p : null;   // the style on screen at start
 function applyPreset(p, keepShape) {
   const keep = {};

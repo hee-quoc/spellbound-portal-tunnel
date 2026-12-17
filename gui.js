@@ -121,14 +121,16 @@ const GUI = (() => {
     ] }] : []),   // banner motion is switched off for now (Banner.ENABLED in banner.js)
     { t: 'Ripple text', s: 'glass ripple', open: true, c: [
       { k: 'textAngle', label: 'Angle', min: -180, max: 180, step: 1, show: p => p.textMode !== 'off' && p.textField === 'parallel' },
-      { k: 'textSize', label: 'Type size', min: .2, max: 1, step: .01, show: p => p.textMode !== 'off' },   // 1 = the block as big as fits the frame
+      { k: 'textSize', label: 'Type size', min: .2, max: 1, step: .01, show: p => p.textMode === 'only' },
+      { k: 'comboSize', label: 'Type size', min: .15, max: .8, step: .01, show: p => p.textMode === 'combo' },   // words in the portal's mouth
+      { k: 'comboPlate', label: 'Clear centre', min: 0, max: .6, step: .01, show: p => p.textMode === 'combo' },   // 0 = rings run behind the words   // 1 = the block as big as fits the frame
       { k: 'textWave', label: 'Ring spacing', min: .01, max: .2, step: .0005, show: p => p.textMode !== 'off' },
       { k: 'textEllipse', label: 'Ring shape', min: .4, max: 4, step: .05, show: p => p.textMode !== 'off' && p.textField === 'concentric' },   // 1 = round, >1 = wide ellipse (one-line headlines)
       { k: 'textSpread', label: 'Ring spread', min: 0, max: 3, step: .05, show: p => p.textMode !== 'off' && p.textField !== 'parallel' },
       { k: 'textDistort', label: 'Distortion', min: 0, max: .012, step: .0001, show: p => p.textMode !== 'off' },
       { k: 'textSmooth', label: 'Smoothness', min: .03, max: 1, step: .01, show: p => p.textMode !== 'off' },
-      { k: 'textCX', label: 'Wave centre X', min: 0, max: 1, step: .01, show: p => p.textMode !== 'off' && p.textField !== 'parallel' },
-      { k: 'textCY', label: 'Wave centre Y', min: 0, max: 1, step: .01, show: p => p.textMode !== 'off' && p.textField !== 'parallel' },
+      { k: 'textCX', label: 'Wave centre X', min: 0, max: 1, step: .01, show: p => p.textMode === 'only' && p.textField !== 'parallel' },
+      { k: 'textCY', label: 'Wave centre Y', min: 0, max: 1, step: .01, show: p => p.textMode === 'only' && p.textField !== 'parallel' },
       { type: 'preview', which: 'ripple', show: p => p.textMode !== 'off' },
       { k: 'textAnim', type: 'toggle', label: 'Travelling wave (animated)', show: p => p.textMode !== 'off' },
       { k: 'textSpeed', label: 'Wave speed', min: .1, max: 4, step: .1, show: p => p.textMode !== 'off' && p.textAnim },
@@ -206,7 +208,7 @@ const GUI = (() => {
   function previews() {
     const a = document.getElementById('pv_spine'), b = document.getElementById('pv_brush');
     try { if (a) BR.drawSpinePreview(a, PARAMS); if (b) BR.drawBrushPreview(b, PARAMS); } catch (e) { /* preview is best-effort */ }
-    const r = document.getElementById('pv_ripple'); if (r && !r.closest('.ctl').hidden && PARAMS.textMode === 'only') { try { RippleText.drawTexture(r, PARAMS, 0); } catch (e) { } }
+    const r = document.getElementById('pv_ripple'); if (r && !r.closest('.ctl').hidden && PARAMS.textMode !== 'off') { try { RippleText.drawTexture(r, PARAMS, 0); } catch (e) { } }
   }
   const $ = id => document.getElementById(id);
   const fmtV = (v, st) => st >= 1 ? String(Math.round(v)) : String(+(+v).toFixed(st < .01 ? 3 : 2));
@@ -218,7 +220,7 @@ const GUI = (() => {
   const BASIC = new Set(['shapeRot', 'coverage', 'chainDir',
     'pathText', 'tipMode', 'stampPlace', 'stampPivot', 'stampSize',
     'halftone', 'halftoneDot', 'patternScale', 'patternFit', 'patternSpacing', 'patternOuter', 'patternInner',
-    'textAngle', 'textSize', 'textWave', 'textSpread', 'textEllipse', 'textCX', 'textCY', 'textAnim', 'textSpeed', 'textDistort', 'textSmooth', 
+    'textAngle', 'textSize', 'textWave', 'textSpread', 'textEllipse', 'comboSize', 'comboPlate', 'textCX', 'textCY', 'textAnim', 'textSpeed', 'textDistort', 'textSmooth', 
     'introOn', 'introDur', 'introSpin', 'count', 'spacing', 'geoRatio', 'vpX', 'vpY', 'fly', 'twist', 'spin']);
   const SAFE = {
     shapeRot: [-45, 45], aspect: [.75, 1.25], coverage: [.4, 1], rectHook: [0, 1], rectJitter: [0, .05],
@@ -383,7 +385,11 @@ const GUI = (() => {
       b.onclick = () => { setParam('palette', sc.name); PARAMS.theme = 'none'; sync(); };
       ph.appendChild(b);
     });
-    document.querySelectorAll('#modeSwitch button').forEach(b => b.onclick = () => { setParam('textMode', b.dataset.mode === 'text' ? 'only' : 'off'); sync(); });
+    document.querySelectorAll('#modeSwitch button').forEach(b => b.onclick = () => {
+      const m = { portal: 'off', text: 'only', both: 'combo' }[b.dataset.mode];
+      if (m === 'combo' && PARAMS.textMode !== 'combo') setParam('textAnim', true);   // the combo is a motion piece: words ripple while the rings run
+      setParam('textMode', m); sync();
+    });
     // text mode, left column: the words and the wave direction
     $('sideText').addEventListener('input', e => setParam('textBody', e.target.value));
     $('svgText').onchange = e => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader();
@@ -514,10 +520,10 @@ const GUI = (() => {
       b.classList.toggle('on', on); b.setAttribute('aria-checked', on);
     });
     // Portal / Text mode: the text mode shows only the ripple-text controls, the portal mode never shows them
-    const textMode = PARAMS.textMode === 'only';
-    groups.forEach((det, gi) => { det.hidden = (GROUPS[gi].t === 'Ripple text') !== textMode || !items.some(it => it.det === det && !it.w.hidden); });
-    document.querySelectorAll('#modeSwitch button').forEach(b => { const on = (b.dataset.mode === 'text') === textMode; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
-    document.body.classList.toggle('text-mode', textMode);
+    const textMode = PARAMS.textMode === 'only', combo = PARAMS.textMode === 'combo', mode = textMode ? 'text' : combo ? 'both' : 'portal';
+    groups.forEach((det, gi) => { const rip = GROUPS[gi].t === 'Ripple text'; det.hidden = (rip ? PARAMS.textMode === 'off' : textMode) || !items.some(it => it.det === det && !it.w.hidden); });
+    document.querySelectorAll('#modeSwitch button').forEach(b => { const on = b.dataset.mode === mode; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+    document.body.classList.toggle('text-mode', textMode); document.body.classList.toggle('combo-mode', combo);
     { const ta = $('sideText'); if (ta && document.activeElement !== ta) ta.value = PARAMS.textBody || ''; }
     { const has = RippleText.hasSvg(); $('svgTextClear').hidden = !has; $('sideText').disabled = has; $('sideText').classList.toggle('muted', has); }
     document.querySelectorAll('#dirTiles .dir').forEach(b => { const on = b.dataset.k === PARAMS.textField; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
