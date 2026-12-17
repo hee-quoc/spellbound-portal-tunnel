@@ -11,6 +11,25 @@
 const RippleText = (() => {
   const FONT = '"SpellBound Sans", "Anton", Impact, "Arial Narrow", sans-serif';   // brand type (fonts/SpellBoundSans-Black.otf)
   let pg = null, cacheKey = '', layer = null;
+  // an uploaded SVG (a wordmark, a logo) can stand in for the typed words
+  let svgImg = null, svgVer = 0;
+  function setSvg(text) {
+    return new Promise(resolve => {
+      text = String(text || '').trim();
+      if (!/<svg[\s>]/i.test(text)) return resolve({ ok: false, msg: 'Upload a whole SVG file.' });
+      const doc = new DOMParser().parseFromString(text, 'image/svg+xml'), svg = doc.querySelector('svg');
+      if (!svg || doc.querySelector('parsererror')) return resolve({ ok: false, msg: 'This SVG could not be read.' });
+      let vb = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+      if (vb.length !== 4 || vb.some(isNaN)) vb = [0, 0, parseFloat(svg.getAttribute('width')) || 512, parseFloat(svg.getAttribute('height')) || 512];
+      const k = 2048 / Math.max(vb[2], vb[3]);
+      svg.setAttribute('width', Math.round(vb[2] * k)); svg.setAttribute('height', Math.round(vb[3] * k)); svg.setAttribute('viewBox', vb.join(' '));
+      const im = new Image();
+      im.onload = () => { svgImg = im; svgVer++; cacheKey = ''; resolve({ ok: true, msg: 'SVG loaded' }); };
+      im.onerror = () => resolve({ ok: false, msg: 'The browser could not draw this SVG.' });
+      im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+    });
+  }
+  function clearSvg() { svgImg = null; svgVer++; cacheKey = ''; }
   const maskCache = { key: '', A: null }, fieldCache = { key: '' };
   // the brand face loads on first use; rebuild the layer once it is ready so the type is never drawn in a fallback
   if (document.fonts && document.fonts.load) document.fonts.load('40px "SpellBound Sans"').then(() => { cacheKey = ''; maskCache.key = ''; fieldCache.key = ''; }).catch(() => {});
@@ -31,8 +50,17 @@ const RippleText = (() => {
     const cx = W * (P.textCX ?? .5), cy = H * (P.textCY ?? .5);   // wave centre: dragged on the frame
     // 1. the type, laid out exactly like the reference generator: em = size × S × 1.6, every line scaled together
     //    if the widest runs past 84% of the frame, lines 0.92 em apart, the block centred, turned, then slanted
-    const L = lines(P); if (!L.length) return c;
+    const L = lines(P); if (!L.length && !svgImg) return c;
     const S = Math.min(W, H);
+    if (svgImg) {
+      // the uploaded artwork, fitted like the type (Type size = share of the largest fit), painted in the ink colour
+      const iw = svgImg.naturalWidth || svgImg.width, ih = svgImg.naturalHeight || svgImg.height;
+      const k = Math.min(W * .84 / iw, H * .84 / ih) * Math.min(1, Math.max(.05, P.textSize)), dw = iw * k, dh = ih * k;
+      const t = document.createElement('canvas'); t.width = Math.max(1, Math.round(dw)); t.height = Math.max(1, Math.round(dh));
+      const tg = t.getContext('2d'); tg.drawImage(svgImg, 0, 0, t.width, t.height); tg.globalCompositeOperation = 'source-in'; tg.fillStyle = ink; tg.fillRect(0, 0, t.width, t.height);
+      g.drawImage(t, (W - t.width) / 2, (H - t.height) / 2);
+      return glass(P, c, W, H, ink, cx, cy, phase || 0);
+    }
     // Type size is a share of the largest block that fits: 1 = the widest line fills 84% of the width and the
     // block 84% of the height; every smaller value scales it down from there (so the slider always responds)
     g.font = `400 100px ${FONT}`;
@@ -125,7 +153,7 @@ const RippleText = (() => {
   function glass(P, c, W, H, ink, cx, cy, phase) {
     const g = c.getContext('2d', { willReadFrequently: true });
     // the flat type only changes with the words / size / turn: a travelling wave reuses it every frame
-    const mk = [W, H, P.textBody, P.textSize, P.textRot, P.textSkew].join('|');
+    const mk = [W, H, svgImg ? 'svg' + svgVer : P.textBody, P.textSize, P.textRot, P.textSkew].join('|');
     let A = maskCache.key === mk ? maskCache.A : null;
     if (!A) { const sd = g.getImageData(0, 0, W, H).data; A = new Uint8Array(W * H); for (let i = 0; i < A.length; i++) A[i] = sd[i * 4 + 3]; maskCache.key = mk; maskCache.A = A; fieldCache.key = ''; }
     const S = Math.min(W, H), k = S / 800, per = Math.max(3, P.textWave * S), w = 2 * Math.PI / per;   // reference: period 22 px at 800
@@ -133,7 +161,7 @@ const RippleText = (() => {
     // STATIC part, built once per setting: which pixels can receive ink (within the largest push of the type),
     // and for each of them its phase before time and the direction it is pushed in. A travelling wave then only
     // recomputes sin / tanh per pixel, so it runs at full resolution.
-    const fk = [mk, P.textField, P.textAngle, P.textWave, P.textRough, P.textSmooth, P.textDistort, P.textSpread, cx.toFixed(2), cy.toFixed(2)].join('|');
+    const fk = [mk, P.textField, P.textAngle, P.textWave, P.textRough, P.textSmooth, P.textDistort, P.textSpread, P.textEllipse, cx.toFixed(2), cy.toFixed(2)].join('|');
     if (fieldCache.key !== fk) {
       const R = Math.ceil(amp * kk) + 2, near = new Uint8Array(W * H), tmp = new Uint8Array(W * H);
       for (let y = 0; y < H; y++) {           // dilate the type by R: rows, then columns (running counts)
@@ -143,6 +171,17 @@ const RippleText = (() => {
       for (let x = 0; x < W; x++) {
         let run = 0;
         for (let y = 0; y < H + R; y++) { if (y < H && tmp[y * W + x]) run++; if (y - 2 * R - 1 >= 0 && tmp[(y - 2 * R - 1) * W + x]) run--; const cyp = y - R; if (cyp >= 0 && cyp < H) near[cyp * W + x] = run > 0 ? 1 : 0; }
+      }
+      // the letters' solid core: ink pixels with no paper within R — the ripple can never punch holes there
+      const core = new Uint8Array(W * H); {
+        // half the largest push: thick strokes keep a solid spine, edges still ripple, and no crack runs across
+        const R = Math.max(1, Math.ceil((Math.ceil(amp * kk) + 2) * .5));
+        const bgN = new Uint8Array(W * H), t2 = new Uint8Array(W * H);
+        for (let y = 0; y < H; y++) { let run = 0; const row = y * W;
+          for (let x = 0; x < W + R; x++) { if (x < W && A[row + x] < 128) run++; if (x - 2 * R - 1 >= 0 && A[row + x - 2 * R - 1] < 128) run--; const xp = x - R; if (xp >= 0 && xp < W) t2[row + xp] = run > 0 ? 1 : 0; } }
+        for (let x = 0; x < W; x++) { let run = 0;
+          for (let y = 0; y < H + R; y++) { if (y < H && t2[y * W + x]) run++; if (y - 2 * R - 1 >= 0 && t2[(y - 2 * R - 1) * W + x]) run--; const yp = y - R; if (yp >= 0 && yp < H) bgN[yp * W + x] = run > 0 ? 1 : 0; } }
+        for (let i = 0; i < core.length; i++) core[i] = A[i] >= 128 && !bgN[i] ? 1 : 0;
       }
       let n = 0; for (let i = 0; i < near.length; i++) n += near[i];
       const idx = new Int32Array(n), base = new Float32Array(n), UX = new Float32Array(n), UY = new Float32Array(n);
@@ -156,12 +195,17 @@ const RippleText = (() => {
         let ph, ux, uy;
         if (P.textField === 'parallel') { ph = (dx * nx + dy * ny + rough * nz) * w; ux = nx; uy = ny; }
         else if (P.textField === 'radial') { const r = Math.hypot(dx, dy) || 1e-4; ph = (Math.atan2(dy, dx) + rough * nz / Math.max(r, per)) * rays; ux = -dy / r; uy = dx / r; }
-        else { const r = Math.hypot(dx, dy) || 1e-4; ph = ringPhase(r + rough * nz, per, P.textSpread || 0, S); ux = dx / r; uy = dy / r; }
+        else {
+          // rings can be stretched into ellipses (a one-line headline reads better with wide, flat rings)
+          const ex = Math.max(.2, P.textEllipse || 1), q = Math.hypot(dx / ex, dy) || 1e-4;
+          ph = ringPhase(q + rough * nz, per, P.textSpread || 0, S);
+          let gx = dx / (ex * ex), gy = dy; const gl = Math.hypot(gx, gy) || 1e-4; ux = gx / gl; uy = gy / gl;
+        }
         idx[j] = i; base[j] = ph; UX[j] = ux; UY[j] = uy; j++;
       }
-      Object.assign(fieldCache, { key: fk, idx, base, UX, UY, out: g.createImageData(W, H) });
+      Object.assign(fieldCache, { key: fk, idx, base, UX, UY, core, out: g.createImageData(W, H) });
     }
-    const { idx, base, UX, UY, out } = fieldCache, D = out.data; D.fill(0);
+    const { idx, base, UX, UY, core, out } = fieldCache, D = out.data; D.fill(0);
     const ri = parseInt(ink.slice(1, 3), 16), gi = parseInt(ink.slice(3, 5), 16), bi = parseInt(ink.slice(5, 7), 16);
     // the push as a function of phase, tabulated once per setting (no trig per pixel per frame)
     const NL = 4096, lk = kk + '|' + amp;
@@ -176,6 +220,7 @@ const RippleText = (() => {
       u -= Math.floor(u / NL) * NL;
       const u0 = u | 0, d = LUT[u0] + (LUT[u0 + 1] - LUT[u0]) * (u - u0);
       const i = idx[j], x = i % W, y = (i - x) / W;
+      if (core[i]) { const o = i * 4; D[o] = ri; D[o + 1] = gi; D[o + 2] = bi; D[o + 3] = 255; continue; }
       let sx = x + UX[j] * d, sy = y + UY[j] * d;
       if (sx < 0) sx = 0; else if (sx > lim) sx = lim;
       if (sy < 0) sy = 0; else if (sy > limy) sy = limy;
@@ -190,7 +235,7 @@ const RippleText = (() => {
 
 
   function keyOf(P, W, H, ink) {
-    return [W, H, ink, P.textBody, P.textSize, P.textField, P.textAngle, P.textSpike, P.textDensity, P.textCut, P.textSeed, P.textStyle, P.textWave, P.textDistort, P.textSmooth, P.textSkew, P.textRot, P.textRough, P.textCX, P.textCY, P.textSpread,
+    return [W, H, ink, P.textBody, P.textSize, P.textField, P.textAngle, P.textSpike, P.textDensity, P.textCut, P.textSeed, P.textStyle, P.textWave, P.textDistort, P.textSmooth, P.textSkew, P.textRot, P.textRough, P.textCX, P.textCY, P.textSpread, P.textEllipse, svgVer,
       0, 0].join('|');
   }
 
@@ -208,7 +253,7 @@ const RippleText = (() => {
       let ph;
       if (P.textField === 'parallel') ph = (dx * nx + dy * ny + rough * nz) * w;
       else if (P.textField === 'radial') ph = Math.atan2(dy, dx) * Math.max(8, Math.round(2 * Math.PI * S * .3 / per));
-      else ph = ringPhase(Math.hypot(dx, dy) + rough * nz, per, P.textSpread || 0, S);
+      else ph = ringPhase(Math.hypot(dx / Math.max(.2, P.textEllipse || 1), dy) + rough * nz, per, P.textSpread || 0, S);
       const v = (Math.tanh(kk * Math.sin(ph - (phase || 0))) * .5 + .5) * 255, o = (y * S + x) * 4;
       D[o] = D[o + 1] = D[o + 2] = v; D[o + 3] = 255;
     }
@@ -237,5 +282,5 @@ const RippleText = (() => {
     pop();
   }
 
-  return { draw, active, hidesPortal, build, drawTexture };
+  return { draw, active, hidesPortal, build, drawTexture, setSvg, clearSvg, hasSvg: () => !!svgImg };
 })();

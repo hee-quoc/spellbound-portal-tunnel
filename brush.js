@@ -560,11 +560,29 @@ const BR = (() => {
     if (!PT_SLOTS.includes(slot)) return { ok: false, msg: 'Unknown tile.' };
     const r = await renderTileSVG(text); if (!r.ok) return r;
     PT[slot] = { canvas: r.canvas, aspect: r.aspect };
-    if (slot === 'side') { tipCanvas = r.canvas; tipAspect = r.aspect; tipName = 'upload'; }
+    if (slot === 'side') { tipCanvas = r.canvas; tipAspect = r.aspect; tipName = 'upload'; sideTiles.upload = PT.side; }
     buildAtlas();
     return { ok: true, msg: `${slot === 'side' ? 'Side' : slot[0].toUpperCase() + slot.slice(1)} tile loaded · ${r.canvas.width}×${r.canvas.height}px` };
   }
   function clearPatternTile(slot) { PT[slot] = null; buildAtlas(); }
+  // TEXT ON PATH: the words become the pattern brush's side tile, so they run along every layer's skeleton
+  // (round the rings, along the frame sides, round the chevrons) like Illustrator's Type on a Path
+  const sideTiles = { upload: null, text: null };
+  function setTextTile(str) {
+    const label = String(str || '').toUpperCase().replace(/\s+/g, ' ').trim() || 'SPELLBOUND', fs = 220;
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    const font = `400 ${fs}px "SpellBound Sans", "Anton", Impact, sans-serif`;
+    g.font = font; const m = g.measureText(label);
+    const asc = m.actualBoundingBoxAscent || fs * .72, desc = m.actualBoundingBoxDescent || 0, pad = fs * .06, gap = fs * .55;
+    c.width = Math.ceil(m.width + gap); c.height = Math.ceil(asc + desc + pad * 2);
+    g.font = font; g.fillStyle = '#fff'; g.textBaseline = 'alphabetic'; g.fillText(label, gap / 2, pad + asc);
+    sideTiles.text = { canvas: c, aspect: c.width / c.height };
+  }
+  function useSide(kind) {
+    PT.side = sideTiles[kind] || (kind === 'upload' ? PT.side : null);
+    if (PT.side) { tipCanvas = PT.side.canvas; tipAspect = PT.side.aspect; }
+    buildAtlas();
+  }
   function patternTiles() { const o = {}; PT_SLOTS.forEach(k => o[k] = !!PT[k] || (k === 'side' && !!tipCanvas)); return o; }
   function hasPattern() { return !!(PT.side || tipCanvas); }
   function maskFor(P) {
@@ -1200,6 +1218,6 @@ const BR = (() => {
 
   return {
     LIBRARY, BRUSH_KEYS, buildSpine, layerGeometry, loadSpine, selectSpine, spineInfo, loadTip, selectTip, tipInfo,
-    isChained, chainLink, TIPS, setBuiltinTip, currentTip: () => tipName, hasSpine: () => !!customSpine, hasTip: () => !!tipMask, tipFitted: () => !!tipFit, tipMask: () => tipMask, loadTipRaster, loadPatternTile, clearPatternTile, patternTiles, hasPattern, maskFor, patternUV: () => ptUV, patternGeometry, spineFrom: (pts, closed) => makeSpine(resample(pts, 720, closed), closed), drawSpinePreview, drawBrushPreview,
+    isChained, chainLink, TIPS, setBuiltinTip, currentTip: () => tipName, hasSpine: () => !!customSpine, hasTip: () => !!tipMask, tipFitted: () => !!tipFit, tipMask: () => tipMask, loadTipRaster, loadPatternTile, clearPatternTile, patternTiles, hasPattern, maskFor, setTextTile, useSide, hasUpload: () => !!sideTiles.upload, patternUV: () => ptUV, patternGeometry, spineFrom: (pts, closed) => makeSpine(resample(pts, 720, closed), closed), drawSpinePreview, drawBrushPreview,
   };
 })();

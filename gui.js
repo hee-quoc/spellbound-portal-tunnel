@@ -48,7 +48,8 @@ const GUI = (() => {
       { k: 'wobble', label: 'Hand wobble', min: 0, max: .08, step: .001 },
     ] },
     { t: 'Brush', s: 'how paint is laid', open: true, c: [
-      { type: 'brushes' },   // pick a brush by its stroke (the uploaded SVG shows up here as its own tile)
+      { type: 'brushes' },
+      { k: 'pathText', type: 'text', label: 'Words along the path', show: p => p.brush === 'custom' && p.tipSource === 'text' },   // pick a brush by its stroke (the uploaded SVG shows up here as its own tile)
       { type: 'preview', which: 'brush', show: p => DEV || p.brush === 'custom' },
       { k: 'brush', type: 'select', label: 'Brush', opts: () => Object.entries(BR.LIBRARY).map(([k, v]) => [k, v.name]) },
       // public width profiles: one sharp end at most
@@ -122,8 +123,9 @@ const GUI = (() => {
       { k: 'textAngle', label: 'Angle', min: -180, max: 180, step: 1, show: p => p.textMode !== 'off' && p.textField === 'parallel' },
       { k: 'textSize', label: 'Type size', min: .2, max: 1, step: .01, show: p => p.textMode !== 'off' },   // 1 = the block as big as fits the frame
       { k: 'textWave', label: 'Ring spacing', min: .01, max: .2, step: .0005, show: p => p.textMode !== 'off' },
+      { k: 'textEllipse', label: 'Ring shape', min: .4, max: 4, step: .05, show: p => p.textMode !== 'off' && p.textField === 'concentric' },   // 1 = round, >1 = wide ellipse (one-line headlines)
       { k: 'textSpread', label: 'Ring spread', min: 0, max: 3, step: .05, show: p => p.textMode !== 'off' && p.textField !== 'parallel' },
-      { k: 'textDistort', label: 'Distortion', min: 0, max: .02, step: .0001, show: p => p.textMode !== 'off' },
+      { k: 'textDistort', label: 'Distortion', min: 0, max: .012, step: .0001, show: p => p.textMode !== 'off' },
       { k: 'textSmooth', label: 'Smoothness', min: .03, max: 1, step: .01, show: p => p.textMode !== 'off' },
       { k: 'textCX', label: 'Wave centre X', min: 0, max: 1, step: .01, show: p => p.textMode !== 'off' && p.textField !== 'parallel' },
       { k: 'textCY', label: 'Wave centre Y', min: 0, max: 1, step: .01, show: p => p.textMode !== 'off' && p.textField !== 'parallel' },
@@ -214,9 +216,9 @@ const GUI = (() => {
   // Open the page with ?dev to get the full workshop panel back ("Show all controls", full slider ranges).
   const DEV = /[?&]dev\b/.test(location.search);
   const BASIC = new Set(['shapeRot', 'coverage', 'chainDir',
-    'tipMode', 'stampPlace', 'stampPivot', 'stampSize',
+    'pathText', 'tipMode', 'stampPlace', 'stampPivot', 'stampSize',
     'halftone', 'halftoneDot', 'patternScale', 'patternFit', 'patternSpacing', 'patternOuter', 'patternInner',
-    'textAngle', 'textSize', 'textWave', 'textSpread', 'textCX', 'textCY', 'textAnim', 'textSpeed', 'textDistort', 'textSmooth', 
+    'textAngle', 'textSize', 'textWave', 'textSpread', 'textEllipse', 'textCX', 'textCY', 'textAnim', 'textSpeed', 'textDistort', 'textSmooth', 
     'introOn', 'introDur', 'introSpin', 'count', 'spacing', 'geoRatio', 'vpX', 'vpY', 'fly', 'twist', 'spin']);
   const SAFE = {
     shapeRot: [-45, 45], aspect: [.75, 1.25], coverage: [.4, 1], rectHook: [0, 1], rectJitter: [0, .05],
@@ -259,10 +261,25 @@ const GUI = (() => {
           const keys = Object.keys(BR.LIBRARY).filter(k => k !== 'custom' && (DEV || !OFF_BRAND.includes(k)));
           w.innerHTML = `<label>Brush</label><div class="brushes" role="radiogroup" aria-label="Brush">${keys.map(k =>
             `<button type="button" class="bt" role="radio" data-k="${k}" title="${BR.LIBRARY[k].name}"><canvas width="240" height="70"></canvas><span>${BR.LIBRARY[k].name}</span></button>`).join('')}
+            <button type="button" class="bt" role="radio" data-k="pathtext" title="Words running along the path"><canvas width="240" height="70"></canvas><span>Text on path</span></button>
             <button type="button" class="bt" role="radio" data-k="custom" id="bt_custom" hidden title="Your uploaded SVG"><canvas width="240" height="70"></canvas><span>Your SVG</span></button></div>`;
           w.querySelectorAll('.bt').forEach(b => {
-            if (b.dataset.k !== 'custom') { try { BR.drawBrushPreview(b.querySelector('canvas'), Object.assign({}, PARAMS, brushOf(b.dataset.k), { skeleton: 'ring' })); } catch (e) { } }
-            b.onclick = () => { setParam('brush', b.dataset.k); if (b.dataset.k === 'custom') setParam('tipSource', 'upload'); styleName = ''; needGeo = true; sync(); };
+            if (b.dataset.k === 'pathtext') {
+              const cv = b.querySelector('canvas'), g2 = cv.getContext('2d'); g2.clearRect(0, 0, cv.width, cv.height);
+              g2.fillStyle = '#a490ff'; g2.font = `400 44px "SpellBound Sans", Anton, Impact, sans-serif`; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText('ABC', cv.width / 2, cv.height / 2 + 2);
+            } else if (b.dataset.k !== 'custom') { try { BR.drawBrushPreview(b.querySelector('canvas'), Object.assign({}, PARAMS, brushOf(b.dataset.k), { skeleton: 'ring' })); } catch (e) { } }
+            b.onclick = async () => {
+              if (b.dataset.k === 'pathtext') {
+                // words along the path: a pattern brush whose tile is the typed words in the brand face
+                try { await document.fonts.load('40px "SpellBound Sans"'); } catch (e) { }
+                BR.setTextTile(PARAMS.pathText); setParam('brush', 'custom'); PARAMS.tipSource = 'text'; PARAMS.tipMode = 'pattern';
+                PARAMS.patternOuter = PARAMS.patternInner = 'between'; BR.useSide('text');
+              } else {
+                setParam('brush', b.dataset.k);
+                if (b.dataset.k === 'custom') { PARAMS.tipSource = 'upload'; PARAMS.tipMode = 'pattern'; BR.useSide('upload'); }
+              }
+              styleName = ''; needGeo = true; sync();
+            };
           });
         } else if (c.type === 'ptiles') {
           // optional tile overrides: a custom corner square, or start / end caps for open paths
@@ -328,7 +345,7 @@ const GUI = (() => {
           const [mn, mx] = (!DEV && SAFE[c.k]) ? SAFE[c.k] : [c.min, c.max];
           w.innerHTML = `<div class="lab"><label for="c_${c.k}">${c.label}</label><input class="num" type="number" id="n_${c.k}" step="${c.step}" min="${DEV ? '' : mn}" max="${DEV ? '' : mx}" aria-label="${c.label} value"></div><input type="range" id="c_${c.k}" min="${mn}" max="${mx}" step="${c.step}" title="Double-click to reset">`;
           const rng = w.querySelector('input[type=range]'), num = w.querySelector('.num');
-          const commit = v => { if (!isFinite(v)) return; if (!DEV) v = Math.min(mx, Math.max(mn, v)); setParam(c.k, v); rng.value = v; fill(rng); num.value = fmtV(v, c.step); w.classList.toggle('changed', !near(v, DEFAULTS_NOW[c.k], c.step)); if (SHOW_KEYS.includes(c.k)) sync(); else previews(); };
+          const commit = v => { if (!isFinite(v)) return; if (!DEV) v = Math.min(c.k === 'halftone' && PARAMS.htMax ? Math.min(mx, PARAMS.htMax) : mx, Math.max(mn, v)); setParam(c.k, v); rng.value = v; fill(rng); num.value = fmtV(v, c.step); w.classList.toggle('changed', !near(v, DEFAULTS_NOW[c.k], c.step)); if (SHOW_KEYS.includes(c.k)) sync(); else previews(); };
           rng.addEventListener('input', e => commit(parseFloat(e.target.value)));
           num.addEventListener('change', e => commit(parseFloat(e.target.value)));          // typed values may go past the slider range
           num.addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
@@ -369,6 +386,9 @@ const GUI = (() => {
     document.querySelectorAll('#modeSwitch button').forEach(b => b.onclick = () => { setParam('textMode', b.dataset.mode === 'text' ? 'only' : 'off'); sync(); });
     // text mode, left column: the words and the wave direction
     $('sideText').addEventListener('input', e => setParam('textBody', e.target.value));
+    $('svgText').onchange = e => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader();
+      rd.onload = async () => { const r = await RippleText.setSvg(rd.result); toast(r.msg); sync(); }; rd.readAsText(f); e.target.value = ''; };
+    $('svgTextClear').onclick = () => { RippleText.clearSvg(); sync(); };
     document.querySelectorAll('#dirTiles .dir').forEach(b => b.onclick = () => { setParam('textField', b.dataset.k); sync(); });
     buildChrome();
     $('showAll').addEventListener('change', sync);
@@ -481,20 +501,25 @@ const GUI = (() => {
       if (c.type === 'select') w.querySelector('select').value = PARAMS[c.k];
       else if (c.type === 'toggle') w.querySelector('input').checked = !!PARAMS[c.k];
       else if (c.type === 'text') { const ta = w.querySelector('textarea'); if (document.activeElement !== ta) ta.value = PARAMS[c.k] || ''; }
-      else if (c.k) { w.querySelector('input[type=range]').value = PARAMS[c.k]; $('n_' + c.k).value = fmtV(PARAMS[c.k], c.step); w.classList.toggle('changed', !near(PARAMS[c.k], DEFAULTS_NOW[c.k], c.step)); }
+      else if (c.k) { if (c.k === 'halftone' && !DEV) w.querySelector('input[type=range]').max = Math.min(SAFE.halftone[1], PARAMS.htMax || SAFE.halftone[1]); w.querySelector('input[type=range]').value = PARAMS[c.k]; $('n_' + c.k).value = fmtV(PARAMS[c.k], c.step); w.classList.toggle('changed', !near(PARAMS[c.k], DEFAULTS_NOW[c.k], c.step)); }
     }
     const tm = $('u_tipMsg'); if (tm && PARAMS.brush === 'custom' && !BR.hasTip() && !tm.dataset.n) { tm.dataset.n = 1; }
     const rsb = $('u_tipReset'); if (rsb) rsb.hidden = PARAMS.brush !== 'custom';
     // brush tiles: highlight the current one; the uploaded SVG gets its own tile once there is one
     const own = $('bt_custom');
-    if (own) { const has = BR.hasPattern() || BR.hasTip(); own.hidden = !has; if (has && own.dataset.drawn !== String(BR.tipVersion ? BR.tipVersion() : 1)) { BR.drawBrushPreview(own.querySelector('canvas'), Object.assign({}, PARAMS, { brush: 'custom' })); } }
-    document.querySelectorAll('.bt').forEach(b => { const on = b.dataset.k === PARAMS.brush; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+    if (own) { const has = BR.hasUpload() || BR.hasTip(); own.hidden = !has; if (has && BR.hasUpload()) { BR.drawBrushPreview(own.querySelector('canvas'), Object.assign({}, PARAMS, { brush: 'custom' })); } }
+    document.querySelectorAll('.bt').forEach(b => {
+      const k = b.dataset.k, custom = PARAMS.brush === 'custom';
+      const on = k === 'pathtext' ? custom && PARAMS.tipSource === 'text' : k === 'custom' ? custom && PARAMS.tipSource !== 'text' : k === PARAMS.brush;
+      b.classList.toggle('on', on); b.setAttribute('aria-checked', on);
+    });
     // Portal / Text mode: the text mode shows only the ripple-text controls, the portal mode never shows them
     const textMode = PARAMS.textMode === 'only';
     groups.forEach((det, gi) => { det.hidden = (GROUPS[gi].t === 'Ripple text') !== textMode || !items.some(it => it.det === det && !it.w.hidden); });
     document.querySelectorAll('#modeSwitch button').forEach(b => { const on = (b.dataset.mode === 'text') === textMode; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
     document.body.classList.toggle('text-mode', textMode);
     { const ta = $('sideText'); if (ta && document.activeElement !== ta) ta.value = PARAMS.textBody || ''; }
+    { const has = RippleText.hasSvg(); $('svgTextClear').hidden = !has; $('sideText').disabled = has; $('sideText').classList.toggle('muted', has); }
     document.querySelectorAll('#dirTiles .dir').forEach(b => { const on = b.dataset.k === PARAMS.textField; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
     document.querySelectorAll('.pal').forEach(b => { const on = b.dataset.name === PARAMS.palette; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
     document.querySelectorAll('#presets .chip').forEach(b => { const on = b.dataset.name === styleName; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });

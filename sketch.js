@@ -43,7 +43,7 @@ const BASE = {
   stepAmp: 0, stepPos: .3, stepLen: .25, stepJitter: .5, stepSide: 1, stepBarb: 0, stepFacets: 0, thornAmp: 0, thornCount: 6, thornSide: 1, pressure: .1, nibAmt: 0, nibAngle: 35, bias: 0,
   halftone: 0, halftoneDot: .012, halftoneAngle: 45,   // halftone dot band beside the stroke (0 = off)
   tipMode: 'stamp', stampPlace: 'centre', stampPivot: 'auto', stampSize: 1, patternScale: 1, patternFit: 'stretch', patternSpacing: 0, patternOuter: 'sliced', patternInner: 'sliced',   // tip brush (uploaded SVG or built-in)
-  tipSource: 'upload', widthProfile: 'custom', theme: 'none', uiHide: [],
+  tipSource: 'upload', pathText: 'Spellbound', widthProfile: 'custom', theme: 'none', uiHide: [], htMax: 4,
   scatterSpacing: .12, scatterSize: .12, scatterSizeJit: .4, scatterRotJit: .2, scatterOffset: .03, scatterAlign: true, scatterByWidth: true,
   // brush texture (shader)
   bristles: 0, dry: 0, rough: .15, streak: 0, paintOn: 0, wallShade: .6,
@@ -64,7 +64,7 @@ const BASE = {
   bannerDelay: .6, bannerPos: 'center', bannerPlate: true, bannerLogo: true, bannerLogoSize: .3, bannerLogoTint: true,
   // ripple text (ripple.js): spiky type over the portal, or on its own
   textMode: 'off', textBody: 'Unlock\nyour\nmagic', textSize: 1, textField: 'concentric', textAngle: 35, textSpike: .07,
-  textDensity: .7, textCut: .5, textSeed: 3, textStyle: 'glass', textWave: .042, textDistort: .005, textSmooth: .35, textRough: 0, textRot: 0, textSkew: 0, textCX: .51, textCY: .48, textSpread: .8, textAnim: false, textSpeed: 1,
+  textDensity: .7, textCut: .5, textSeed: 3, textStyle: 'glass', textWave: .042, textDistort: .005, textSmooth: .35, textRough: 0, textRot: 0, textSkew: 0, textCX: .51, textCY: .48, textSpread: .8, textEllipse: 1, textAnim: false, textSpeed: 1,
   // colour
   palette: 'SB Void', skipBg: true, seed: 7,
 };
@@ -167,6 +167,15 @@ const UI_HIDE = {
   'Barb arch': ['twist', 'spin'], 'Facet arch': ['twist', 'spin'],
 };
 PRESETS_ALL.forEach(pr => { pr.p.uiHide = UI_HIDE[pr.name] || []; });
+// Halftone rules per portal: each style has its own dot size and its own ceiling for the Halftone slider, tuned to
+// its brush (thin chevrons take a deep screen; rect frames and faceted rings stay tighter so their shape still reads)
+const HALFTONE_RULES = {
+  'Chained vortex': { dot: .012, max: 3 },   'Open rings': { dot: .012, max: 3 },
+  'Chevron rise': { dot: .012, max: 4 },     'Chevron halftone': { dot: .012, max: 4 }, 'Step chevron': { dot: .012, max: 4 },
+  'Rect corridor': { dot: .014, max: 2.5 },  'Rect twist': { dot: .014, max: 2.5 },
+  'Barb arch': { dot: .01, max: 2.5 },       'Facet rings': { dot: .01, max: 2.5 },     'Facet arch': { dot: .01, max: 2.5 },
+};
+PRESETS_ALL.forEach(pr => { const r = HALFTONE_RULES[pr.name]; if (r) { pr.p.htMax = r.max; if (pr.p.halftoneDot === undefined) pr.p.halftoneDot = r.dot; } });
 // Presets hidden from the chip bar for now (definitions kept). Remove a name to bring it back.
 const HIDDEN_PRESETS = ['Wave ribbon', 'Helix brush', 'Frame taper', 'Hook spiral', 'Ink portal', 'Eye hook', 'Dry vortex', 'Sumi gate', 'Thorn chevron', 'Thorn vortex', 'Barb rings', 'Barb spiral', 'Step frames'];   // thorn styles wait for the real brush
 const PRESETS = PRESETS_ALL.filter(p => !HIDDEN_LAYOUTS.includes(p.p.layout) && !HIDDEN_PRESETS.includes(p.name));
@@ -289,23 +298,26 @@ function setParam(k, v) {
   if (k === 'brush' && v === 'custom' && !GUI.DEV) PARAMS.tipSource = 'upload';
   if (k === 'widthProfile' && WIDTH_PROFILES[v]) Object.assign(PARAMS, WIDTH_PROFILES[v].p);
   if (['taperIn', 'taperOut', 'swell'].includes(k)) PARAMS.widthProfile = 'custom';
-  if (k === 'tipSource' && v !== 'upload') { PARAMS.brush = 'custom'; BR.setBuiltinTip(v); }
+  if (k === 'tipSource' && v !== 'upload' && v !== 'text') { PARAMS.brush = 'custom'; BR.setBuiltinTip(v); }
+  if (k === 'pathText') { BR.setTextTile(v); if (PARAMS.tipSource === 'text') { BR.useSide('text'); needGeo = true; } }
   if (GEO_KEYS.includes(k)) { needGeo = true; lastGeoEdit = performance.now(); }
   if (MOTIF_KEYS.includes(k)) needMotif = true;
 }
 // "Lock skeleton + brush" keeps these when switching presets or summoning
 const SHAPE_KEYS = SKELETON_KEYS.concat(BRUSH_KEYS);
-const BANNER_KEYS = ['textMode', 'textBody', 'textSize', 'textField', 'textAngle', 'textSpike', 'textDensity', 'textCut', 'textSeed', 'textStyle', 'textWave', 'textDistort', 'textSmooth', 'textSkew', 'textRot', 'textRough', 'textCX', 'textCY', 'textSpread', 'textAnim', 'textSpeed', 'bannerMode', 'bannerText', 'bannerSize', 'bannerPanel', 'bannerShift', 'bannerDelay', 'bannerPos', 'bannerPlate', 'bannerLogo', 'bannerLogoSize', 'bannerLogoTint'];
+const BANNER_KEYS = ['textMode', 'textBody', 'textSize', 'textField', 'textAngle', 'textSpike', 'textDensity', 'textCut', 'textSeed', 'textStyle', 'textWave', 'textDistort', 'textSmooth', 'textSkew', 'textRot', 'textRough', 'textCX', 'textCY', 'textSpread', 'textEllipse', 'textAnim', 'textSpeed', 'bannerMode', 'bannerText', 'bannerSize', 'bannerPanel', 'bannerShift', 'bannerDelay', 'bannerPos', 'bannerPlate', 'bannerLogo', 'bannerLogoSize', 'bannerLogoTint'];
+const halftoneMemory = new Map(); let currentPreset = PRESETS[0] ? PRESETS[0].p : null;   // the style on screen at start
 function applyPreset(p, keepShape) {
   const keep = {};
   if (keepShape) SHAPE_KEYS.forEach(k => keep[k] = PARAMS[k]);
   const intro = { introOn: PARAMS.introOn };
   // the banner (text, logo, timing) belongs to the user's layout, not to the style: keep it when the style changes
   BANNER_KEYS.forEach(k => intro[k] = PARAMS[k]);
-  // halftone the user dialled in stays on when the style changes (unless the new style sets its own)
-  if (p.halftone === undefined && (PARAMS.halftone !== DEFAULTS_NOW.halftone || PARAMS.halftoneDot !== DEFAULTS_NOW.halftoneDot)) {
-    intro.halftone = PARAMS.halftone; intro.halftoneDot = PARAMS.halftoneDot;
-  }
+  // halftone is set per portal: each style remembers its own Halftone / Dot size for the session, and starts from
+  // its own rule the first time
+  if (currentPreset) halftoneMemory.set(currentPreset, { halftone: PARAMS.halftone, halftoneDot: PARAMS.halftoneDot });
+  const mem = halftoneMemory.get(p); if (mem) Object.assign(intro, mem);
+  currentPreset = p;
   const theme = PARAMS.theme;
   PARAMS = Object.assign(presetParams(p), keep, intro);
   needGeo = needMotif = true;

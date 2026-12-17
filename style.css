@@ -220,3 +220,5 @@ body.text-mode .portal-only{display:none}
 .side-skel .grp{padding:0}
 .side-skel .ctl.slider{grid-template-columns:minmax(0,1fr) 104px 40px}
 .side-skel .pv.spine{max-width:96px}
+.svg-row{margin-top:8px;gap:6px}
+#sideText.muted{opacity:.45}
